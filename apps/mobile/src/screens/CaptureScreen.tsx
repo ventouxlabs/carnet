@@ -438,57 +438,6 @@ export default function CaptureScreen({ route, navigation }: Props) {
     setPlaces([]);
   };
 
-  /** Build an offline-or-error handler. Permanent errors (4xx) surface to
-   * the user with the actual message; transient errors (network / 5xx)
-   * enqueue silently with a "queued for sync" notice. */
-  const handleCaptureError = async (
-    e: unknown,
-    enqueueFn: () => Promise<void>,
-    /** Re-checked after EVERY await below. This runs while the Edit button is
-     * still on screen, and its input-clearing block would otherwise wipe the
-     * draft the user just restored — leaving the un-edited capture queued. */
-    superseded: () => boolean,
-  ): Promise<void> => {
-    // A blank OmniRoute URL is a config problem (not an offline blip) and a 4xx
-    // is permanent — both surface the message and keep the text for a resend.
-    // Only transient (network / 5xx) errors fall through to the offline queue.
-    const decision = classifyCaptureError(e, providerLabel);
-    if (decision.kind !== "transient") {
-      setError(decision.message);
-      setPhase("input");
-      return;
-    }
-    // Wrap the queue write so a failure here can never strand the user on the
-    // "submitting" spinner — the finally always returns to the input phase.
-    try {
-      // Known limitation: a queue entry is durable the moment this resolves, so
-      // an Edit tapped during the write cannot retract it — the original
-      // capture may still drain later as a duplicate. Out of scope here.
-      await enqueueFn();
-      if (superseded()) return;
-      const depth = await getQueueDepth();
-      if (superseded()) return;
-      setQueueDepth(depth);
-      setError("Offline — capture queued.");
-      // The capture is safely persisted in the queue — clear the inputs so the
-      // next capture starts fresh. Permanent (4xx) errors above intentionally
-      // keep the text so the user can fix the problem and resend.
-      setText("");
-      setTranscript("");
-      setOcrText("");
-      clearStagedAttachmentsAndMeta();
-      void clearDraft(mode, attemptVaultContextRef.current?.profileId ?? draftProfileId).catch(() => undefined);
-    } catch (qe: unknown) {
-      if (superseded()) return;
-      const qmsg = qe instanceof Error ? qe.message : String(qe);
-      setError(`Couldn't reach ${providerLabel}, and queuing offline failed: ${qmsg}`);
-    } finally {
-      // The `return`s above skip this by design: a superseded attempt must not
-      // pull the user out of the draft they went back to editing.
-      if (!superseded()) setPhase("input");
-    }
-  };
-
   /** Map a save-first enrichment outcome onto the UI: success closes the
    * screen; conflict/queued surface an info banner; permanent failure surfaces
    * the degraded banner + Re-enrich. The raw note is already on disk in every
@@ -1066,6 +1015,10 @@ export default function CaptureScreen({ route, navigation }: Props) {
     }
 
     if (isSaveFirstTextMode(mode)) {
+      // Set when the blocking preview's enrichment failed OFFLINE: the capture
+      // then continues down the save-first path below, which writes the raw note
+      // instead of parking the text in the opaque queue.
+      let offlineFromPreview: string | null = null;
       // Blocking-preview (opt-in, Idea only — a Note is always save-first):
       if (!usesSaveFirst(previewBeforeSave, mode)) {
         try {
@@ -1079,23 +1032,18 @@ export default function CaptureScreen({ route, navigation }: Props) {
           setOmniModel(result.model);
           setResponse(buildCapturePreviewResponse(result.markdown));
           setPhase("preview");
+          return;
         } catch (e: unknown) {
           if (superseded()) return;
-          await handleCaptureError(e, async () => {
-            // Write the binaries to disk first (local + offline-safe), then
-            // queue only their rel-paths — never base64.
-            const refs = await persistAttachments();
-            await enqueue({
-              mode: "idea",
-              text: text.trim(),
-              attachments: refs,
-              tags,
-              location: location ?? undefined,
-              vaultContext: attemptVaultContextRef.current ?? undefined,
-            });
-          }, superseded);
+          const decision = classifyCaptureError(e, providerLabel);
+          if (decision.kind !== "transient") {
+            // Not configured / a 4xx: surface the message and keep the text.
+            setError(decision.message);
+            setPhase("input");
+            return;
+          }
+          offlineFromPreview = e instanceof Error ? e.message : String(e);
         }
-        return;
       }
 
       // Save-first (default): write the raw note NOW, then enrich it in place.
@@ -1190,19 +1138,25 @@ export default function CaptureScreen({ route, navigation }: Props) {
         clearStagedAttachmentsAndMeta();
         setText("");
         void clearDraft(mode, attemptVaultContextRef.current?.profileId ?? draftProfileId).catch(() => undefined);
-        const outcome = await enrichIdeaInPlace({
-          filepath,
-          expectedMtime: mtime,
-          // On SAF `mtime` is null, so the bytes just written are the baseline
-          // the guard compares against — including after an Edit rewrote them.
-          expectedContent: rawMarkdown,
-          mode: ctx.mode,
-          text: ctx.text,
-          tags: ctx.tags,
-          location: ctx.location,
-          attachments: ctx.attachments,
-          vaultContext: attemptVaultContextRef.current ?? undefined,
-        });
+        // The preview already learned the provider is unreachable, so don't make
+        // the user wait for a second doomed attempt: go straight to the queued
+        // state with the raw note saved and Enrich now / Edit on offer.
+        const outcome: EnrichIdeaOutcome =
+          offlineFromPreview !== null
+            ? { kind: "failed", transient: true, reason: offlineFromPreview }
+            : await enrichIdeaInPlace({
+                filepath,
+                expectedMtime: mtime,
+                // On SAF `mtime` is null, so the bytes just written are the baseline
+                // the guard compares against — including after an Edit rewrote them.
+                expectedContent: rawMarkdown,
+                mode: ctx.mode,
+                text: ctx.text,
+                tags: ctx.tags,
+                location: ctx.location,
+                attachments: ctx.attachments,
+                vaultContext: attemptVaultContextRef.current ?? undefined,
+              });
         if (superseded()) return;
         await finishSaveFirst(outcome, ctx, filepath, mtime, rawMarkdown, superseded);
       } catch (e: unknown) {

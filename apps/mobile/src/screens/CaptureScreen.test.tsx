@@ -359,6 +359,78 @@ describe("CaptureScreen (idea)", () => {
     expect(recordCapture).toHaveBeenCalled();
   });
 
+  describe('Idea with "Preview before saving" on, offline', () => {
+    function previewOn() {
+      vi.mocked(getSettings).mockResolvedValue({ previewBeforeSave: true } as Awaited<ReturnType<typeof getSettings>>);
+    }
+
+    it("saves a raw note and queues an in-place retry instead of the opaque queue", async () => {
+      previewOn();
+      vi.mocked(enrichIdea).mockRejectedValueOnce(new Error("OmniRoute network error — no connection"));
+      renderScreen();
+      const input = await screen.findByPlaceholderText("What's on your mind?");
+      fireEvent.change(input, { target: { value: "my idea" } });
+      fireEvent.click(screen.getByText("Send"));
+
+      expect(await screen.findByText("Saved to vault")).toBeTruthy();
+      // The raw note is on disk…
+      expect(writeRawIdea).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "my idea" }),
+        expect.anything(),
+        expect.anything(),
+      );
+      // …the retry targets THAT note (not a note-less copy that would write a twin)…
+      expect(enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({ mode: "idea", filepath: "file:///v/Ideas/my-idea.md" }),
+      );
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      // …and, having just learned the provider is unreachable, it does not make
+      // the user wait for a second doomed enrichment attempt.
+      expect(enrichIdeaInPlace).not.toHaveBeenCalled();
+      expect(screen.queryByText("Offline — capture queued.")).toBeNull();
+    });
+
+    it("offers Enrich now and Edit on the saved note", async () => {
+      previewOn();
+      vi.mocked(enrichIdea).mockRejectedValueOnce(new Error("network down"));
+      renderScreen();
+      const input = await screen.findByPlaceholderText("What's on your mind?");
+      fireEvent.change(input, { target: { value: "my idea" } });
+      fireEvent.click(screen.getByText("Send"));
+      await screen.findByText("Saved to vault");
+      expect(screen.getByText("Enrich now")).toBeTruthy();
+      expect(screen.getByText("Edit")).toBeTruthy();
+    });
+
+    it("a permanent failure still surfaces its message and keeps the text (no raw note)", async () => {
+      previewOn();
+      const { isPermanentError } = await import("../lib/dispatcher");
+      vi.mocked(isPermanentError).mockReturnValueOnce(true);
+      vi.mocked(enrichIdea).mockRejectedValueOnce(new Error("bad api key"));
+      renderScreen();
+      const input = await screen.findByPlaceholderText("What's on your mind?");
+      fireEvent.change(input, { target: { value: "my idea" } });
+      fireEvent.click(screen.getByText("Send"));
+
+      expect(await screen.findByText("bad api key")).toBeTruthy();
+      expect(writeRawIdea).not.toHaveBeenCalled();
+      expect(enqueue).not.toHaveBeenCalled();
+      expect(screen.getByDisplayValue("my idea")).toBeTruthy();
+    });
+
+    it("online it is unchanged: the preview card, nothing written yet", async () => {
+      previewOn();
+      vi.mocked(enrichIdea).mockResolvedValueOnce({ markdown: "# Idea\n\nbody\n", model: "m" });
+      renderScreen();
+      const input = await screen.findByPlaceholderText("What's on your mind?");
+      fireEvent.change(input, { target: { value: "my idea" } });
+      fireEvent.click(screen.getByText("Send"));
+
+      expect(await screen.findByText("Save")).toBeTruthy();
+      expect(writeRawIdea).not.toHaveBeenCalled();
+    });
+  });
+
   describe("saved raw note waiting for enrichment (offline)", () => {
     async function captureOffline(text = "my idea") {
       vi.mocked(enrichIdeaInPlace).mockResolvedValueOnce({
