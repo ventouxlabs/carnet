@@ -29,6 +29,7 @@ import {
 // Read-only readers repair v0.3.0–v0.11.0 notes (embeds above frontmatter) so
 // tags/dates/bodies are not misread; write paths keep raw bytes as baseline.
 import { repairEmbedsAboveFrontmatter } from "./legacyEmbedRepair";
+import { hasPendingEntries } from "./journalPending";
 import { listNoteFiles, listNoteFilesInRoot, readNote, type NoteFileRef } from "./writer";
 import { resolveContextRoot, type Root } from "./vaultRoot";
 import { parentSegment, subdirForUri, type NoteSubdir } from "./noteSubdirs";
@@ -247,7 +248,14 @@ function makeExcerpt(markdown: string): string {
 function buildNoteEntry(uri: string, subdir: NoteSubdir, raw: string): NoteIndexEntry {
   // Repair here so every index path (full scan and incremental upsert) agrees.
   const markdown = repairEmbedsAboveFrontmatter(raw);
-  const status = extractFrontmatterField(markdown, "status");
+  // A Journal day file has no status of its own — it holds many entries — but
+  // one captured offline sits in it as a raw entry still awaiting enrichment.
+  // Report that as the same `pending-enrich` a raw Idea carries, so the existing
+  // per-note badge (Home, Search) lights up without a second signal to keep in
+  // step. Enriching the last pending entry rebuilds the row and clears it.
+  const status =
+    extractFrontmatterField(markdown, "status") ??
+    (hasPendingEntries(markdown) ? "pending-enrich" : null);
   const todos = extractChecklistLines(markdown);
   return {
     uri,

@@ -848,3 +848,59 @@ describe("legacy embeds above frontmatter are repaired in every vault reader", (
     expect(bodies.get(URI)).toContain("the ferns need water");
   });
 });
+
+// ── a journal day with raw (offline) entries ──────────────────────────────────
+
+describe("a journal day file with entries awaiting enrichment", () => {
+  const PENDING_DAY =
+    "---\ndate: 2026-12-04\ntags: [journal]\n---\n\n# Morning\n\n## 14:02\n\n" +
+    "<!-- carnet:pending id=k3x9a-q7w2 -->\ncall the dentist\n<!-- /carnet:pending id=k3x9a-q7w2 -->\n";
+  const ENRICHED_DAY = "---\ndate: 2026-12-04\ntags: [journal]\n---\n\n# Morning\n\n## Notes\n- call the dentist\n";
+
+  beforeEach(reset);
+
+  it("is reported pending-enrich, so the existing Home/Search badge lights up", async () => {
+    addNote("file:///v/Journal/2026-12-04.md", "Journal", PENDING_DAY);
+    const index = await buildNoteIndex();
+    expect(index.notes[0].status).toBe("pending-enrich");
+  });
+
+  it("carries no badge once every entry is enriched", async () => {
+    addNote("file:///v/Journal/2026-12-04.md", "Journal", ENRICHED_DAY);
+    const index = await buildNoteIndex();
+    expect(index.notes[0].status).toBeUndefined();
+  });
+
+  it("carries no badge when the user damaged the markers (nothing left to enrich)", async () => {
+    addNote(
+      "file:///v/Journal/2026-12-04.md",
+      "Journal",
+      PENDING_DAY.replace("<!-- /carnet:pending id=k3x9a-q7w2 -->", ""),
+    );
+    const index = await buildNoteIndex();
+    expect(index.notes[0].status).toBeUndefined();
+  });
+
+  it("an explicit frontmatter status still wins", async () => {
+    addNote(
+      "file:///v/Journal/2026-12-04.md",
+      "Journal",
+      PENDING_DAY.replace("tags: [journal]", "tags: [journal]\nstatus: archived"),
+    );
+    const index = await buildNoteIndex();
+    expect(index.notes[0].status).toBe("archived");
+  });
+
+  it("the incremental upsert agrees with the full scan, on save and after enrichment", async () => {
+    addNote("file:///v/Journal/2026-12-04.md", "Journal", ENRICHED_DAY);
+    await refreshTagIndex(); // builds + persists the cache the upsert updates
+    await upsertNoteInIndex("file:///v/Journal/2026-12-04.md", PENDING_DAY);
+    let cached = await loadCachedNoteIndex();
+    expect(cached?.notes.find((n) => n.uri.endsWith("2026-12-04.md"))?.status).toBe("pending-enrich");
+
+    // Enrichment rewrites the day file; the same upsert must clear the badge.
+    await upsertNoteInIndex("file:///v/Journal/2026-12-04.md", ENRICHED_DAY);
+    cached = await loadCachedNoteIndex();
+    expect(cached?.notes.find((n) => n.uri.endsWith("2026-12-04.md"))?.status).toBeUndefined();
+  });
+});
