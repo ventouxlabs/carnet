@@ -1,0 +1,5 @@
+- New: capture works without a connection. Ideas, notes, people and journal entries save straight to your vault and are enriched later — automatically when you're back online, or when you tap Enrich. Enriching is optional
+- An offline Journal entry is added to today's day file and enriched in place, leaving the rest of the day untouched; a day with entries still waiting shows a "pending" badge
+- Carnet now checks your provider is reachable first, so a missing connection no longer makes you wait for a timeout
+- Sharing a link while offline saves it at once and says you appear to be offline, instead of reporting a failure
+- "Preview before saving" no longer loses an idea when you're offline
