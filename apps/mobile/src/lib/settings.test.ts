@@ -158,7 +158,13 @@ describe("Person + Journal ignore previewBeforeSave", () => {
   it("does not reference previewBeforeSave in the Journal submit branch or after", () => {
     // The submit() journal branch is the brace form `if (mode === "journal") {`
     // (canSubmit uses the braceless `... ) return`, so this pins the branch).
-    const journalSubmit = source.indexOf('if (mode === "journal") {');
+    // Anchored AFTER `const submit`: other handlers (the Edit-during-enrichment
+    // restore) legitimately test the same condition earlier in the file, and
+    // anchoring on the file's first occurrence would drag the Idea branch — the
+    // one place that DOES consult the flag — into the slice.
+    const submitFn = source.indexOf("const submit = async");
+    expect(submitFn).toBeGreaterThanOrEqual(0);
+    const journalSubmit = source.indexOf('if (mode === "journal") {', submitFn);
     expect(journalSubmit).toBeGreaterThanOrEqual(0);
     const fromJournalOnward = source.slice(journalSubmit);
     // Everything from the Journal branch through the Person branch to EOF must

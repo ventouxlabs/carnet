@@ -36,6 +36,7 @@ vi.mock("./ideaSaveFirst", () => ({
 }));
 vi.mock("./personInPlace", () => ({
   enrichPersonInPlace: vi.fn(),
+  RAW_NOTE_MARKER_FIELDS: ["rev", "status"],
 }));
 
 import {
@@ -595,5 +596,41 @@ describe("note mode", () => {
   it("finishes a pending note with no mode as an idea, exactly as before", async () => {
     await finishPendingEnrichment({ body: PENDING, filepath: "f.md" });
     expect(mockEnrich.mock.calls[0][0].mode).toBe("idea");
+  });
+});
+
+describe("finishPendingEnrichment — a raw Person note", () => {
+  it("enriches through the Person prompt, never the Idea one", async () => {
+    await finishPendingEnrichment({ body: PENDING, filepath: "People/jane.md", mode: "person" });
+    expect(mockPerson).toHaveBeenCalledTimes(1);
+    expect(mockEnrich).not.toHaveBeenCalled();
+    const arg = mockPerson.mock.calls[0][0];
+    // The body is the card text + context the user entered.
+    expect(arg.ocrResult).toContain("Stroudsburg Pennsylvania");
+    expect(arg.preserveFrontmatterFrom).toBe(PENDING);
+    // The raw marker must not be carried onto the enriched note.
+    expect(arg.neverPreserve).toEqual(["rev", "status"]);
+    expect(arg.tags).toEqual(["travel"]);
+    expect(arg.location).toBe("47.20114,10.11660");
+  });
+
+  it("returns the enriched markdown on success", async () => {
+    const out = await finishPendingEnrichment({
+      body: PENDING,
+      filepath: "People/jane.md",
+      mode: "person",
+    });
+    expect(out).toEqual({ kind: "updated", markdown: "# Person\n" });
+  });
+
+  it("still refuses a Person note that is not pending", async () => {
+    mockReadNote.mockResolvedValue("---\nkind: person\n---\n# Jane\n");
+    const out = await finishPendingEnrichment({
+      body: "",
+      filepath: "People/jane.md",
+      mode: "person",
+    });
+    expect(out.kind).toBe("failed");
+    expect(mockPerson).not.toHaveBeenCalled();
   });
 });

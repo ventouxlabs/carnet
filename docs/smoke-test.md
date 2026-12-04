@@ -253,6 +253,40 @@ stayed green while capture silently failed on a real vault.)_
 - [ ] `captures/cap_*.md` exists, and its frontmatter `path:` and
       `raw_text_path:` resolve to those two files.
 
+## Offline capture (no connection)
+
+_(automated coverage: `npm -w @carnet/mobile run verify:capture-flow` — the reachability
+pre-flight (`enrichmentPreflight`, `dispatcherOffline`), the raw Journal entry markers and
+in-place enrichment against a real writer + in-memory filesystem (`journalPending`,
+`journalRawEntry`), and the raw Person note (`personSaveFirst`). What only a device can show —
+that a real offline phone returns in seconds, that Syncthing carries the raw entry, and that
+Obsidian renders it sensibly — is the checklist below.)_
+
+Capture must **never** wait on, or fail because of, a missing connection: the words are stored
+first, and enriched when a provider is reachable.
+
+- [ ] Airplane mode on. Capture an **Idea** → **Send**. Within a few seconds the raw note is in
+      `Ideas/` and the saved screen shows **Enrich now** and **Edit** (not just a banner).
+- [ ] With the remote gateway as the active provider (not local Relais), the same capture still
+      saves in seconds — the pre-flight probe, not the 20 s request timeout, ends the wait.
+- [ ] **Journal** → **Send** offline. Today's `Journal/YYYY-MM-DD.md` now contains the words
+      between `<!-- carnet:pending id=… -->` / `<!-- /carnet:pending id=… -->` (hidden in
+      Obsidian's reading view). Syncthing carries it like any note.
+- [ ] A second offline Journal entry the same day appends after a `## HH:MM` heading; the first
+      entry is untouched.
+- [ ] **Edit** on the saved screen → fix a typo → **Send**: the SAME entry is rewritten (no second
+      entry), and it is enriched in place when the network is back.
+- [ ] Network back → open Capture (or **Enrich now**): each pending entry is replaced by its
+      enriched version; no marker comments remain; entries around it are unchanged.
+- [ ] Delete a pending entry's block in Obsidian, then **Enrich now** → the file is left exactly
+      as you edited it ("your version was kept"), no error loop.
+- [ ] Open a journal day that still has a pending entry → **⋮ → Finish enrichment** enriches the
+      pending entries one by one.
+- [ ] **Person** offline → a raw note appears in `People/` (named from the first line of the card
+      text); **Enrich now** / **Edit** work, and the enriched note no longer says `pending-enrich`.
+- [ ] **Share** a link offline → saved at once; the banner says "you appear to be offline" (not
+      "AI enrichment failed"), with **Re-enrich**.
+
 ## Offline queue (capture while unreachable)
 
 _(automated coverage: `npm -w @carnet/mobile run verify:capture-flow` — queue persistence/drain

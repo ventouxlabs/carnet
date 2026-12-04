@@ -25,7 +25,11 @@
 
 import { extractFrontmatterField, getFrontmatterTags, isSynthesisNote, stripFrontmatter } from "./frontmatter";
 import { enrichIdeaInPlace, PENDING_ENRICH_STATUS, type EnrichIdeaOutcome } from "./ideaSaveFirst";
-import { enrichPersonInPlace, type EnrichInPlaceOutcome } from "./personInPlace";
+import {
+  enrichPersonInPlace,
+  RAW_NOTE_MARKER_FIELDS,
+  type EnrichInPlaceOutcome,
+} from "./personInPlace";
 import { repairEmbedsAboveFrontmatter } from "./legacyEmbedRepair";
 import { isSaveFirstTextMode } from "./saveFirstRouting";
 import type { CaptureMode } from "./storage";
@@ -163,6 +167,27 @@ export async function finishPendingEnrichment(input: {
       return { kind: "failed", reason: "This note has no text to enrich." };
     }
     const location = extractFrontmatterField(source, "location") ?? undefined;
+
+    // A raw Person note (written offline by personSaveFirst) must go through the
+    // Person prompt — never the Idea one, which would rewrite a contact as prose.
+    if (input.mode === "person") {
+      return mapInPlaceOutcome(
+        await enrichPersonInPlace({
+          filepath: input.filepath,
+          expectedMtime: baseline,
+          expectedContent,
+          ocrResult: text,
+          context: "",
+          preserveFrontmatterFrom: source,
+          // Else `status: pending-enrich` would be carried onto the result.
+          neverPreserve: RAW_NOTE_MARKER_FIELDS,
+          tags: getFrontmatterTags(source),
+          location,
+          attachments: attachmentsFromBody(source),
+          vaultContext: input.vaultContext,
+        }),
+      );
+    }
 
     const outcome = await enrichIdeaInPlace({
       filepath: input.filepath,

@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// The pre-flight probe is covered by enrichmentPreflight.test.ts and the
+// dispatcher's use of it by dispatcherOffline.test.ts; here it must not issue
+// its own fetch, or every fetch-call-count assertion below counts the probe.
+vi.mock("./enrichmentPreflight", () => ({
+  isProviderReachable: vi.fn(async () => true),
+  resetPreflightCache: vi.fn(),
+}));
+
 // ── LLM provider list Phase 1: dispatcher.ts no longer swaps between two
 // whole client modules (omniroute.ts / localLlm.ts) — both were merged into
 // ONE llmClient.ts, parameterized by a ProviderConfig dispatcher.ts resolves

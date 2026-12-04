@@ -49,10 +49,13 @@ import {
   injectAttachments,
   injectPlaces,
   updateNoteIfUnchanged,
+  readNote,
   type AttachmentRef,
   type Place,
 } from "./writer";
 import { mergeUserTags } from "./tags";
+import { applyEnrichedPerson, RAW_NOTE_MARKER_FIELDS } from "./personInPlace";
+import { enrichPendingJournalEntry } from "./journalRawEntry";
 import { upsertFrontmatterField } from "./frontmatter";
 import { invalidateNoteIndex } from "./vault";
 import { getSettings } from "./settings";
@@ -124,6 +127,14 @@ export interface JournalPayload {
   /** Named places for this entry, injected into its body on drain. Journal
    * only — Idea/Person captures have no places surface. */
   places?: Place[];
+  /**
+   * Raw-first (offline): when set, the entry's raw words are ALREADY in the day
+   * file `date`, between a marker pair carrying this id (see journalPending.ts).
+   * The drain then enriches THAT span in place instead of appending a second
+   * copy of the entry. If the span is gone (the user deleted or reworked it) the
+   * row counts as processed — there is nothing left to enrich.
+   */
+  pendingEntryId?: string;
 }
 
 export interface PersonPayload {
@@ -134,6 +145,16 @@ export interface PersonPayload {
   tags?: string[];
   /** User-selected `lat,lon`, injected into frontmatter on drain. */
   location?: string;
+  /**
+   * Raw-first (offline): when set, the raw Person note already exists on disk at
+   * this path (see personSaveFirst.ts), so the drain enriches THAT file in place
+   * instead of writing a second one. Absent for a classic queued capture.
+   */
+  filepath?: string;
+  /** mtime baseline captured at the raw write. */
+  baselineMtime?: number | null;
+  /** The raw note's exact bytes at that write — the SAF conflict guard. */
+  baselineContent?: string | null;
 }
 
 /** Every new row records the vault root it belonged to when queued. */
@@ -439,6 +460,15 @@ async function processRow(payload: QueuePayload): Promise<void> {
   const root = resolveContextRoot(vaultContext);
   if (payload.mode === "idea" || payload.mode === "note") {
     await drainSaveFirstText(payload, vaultContext, root);
+  } else if (payload.mode === "journal" && payload.pendingEntryId) {
+    // Raw-first: enrich the entry already in the day file. The typed model
+    // error propagates (drainQueue classifies the row from it); `missing` and
+    // `empty` are terminal, not failures — a thrown error would burn retry
+    // attempts on a row that can never succeed.
+    await enrichPendingJournalEntry(
+      { date: payload.date, id: payload.pendingEntryId },
+      vaultContext,
+    );
   } else if (payload.mode === "journal") {
     const result = await enrichJournal(
       { transcript: payload.transcript, notes: payload.notes },
@@ -454,6 +484,40 @@ async function processRow(payload: QueuePayload): Promise<void> {
       payload.places ?? [],
     );
     await appendJournal(payload.date, md, root);
+  } else if (payload.mode === "person" && payload.filepath) {
+    // Raw-first: enrich the note already on disk, in place and guarded. A
+    // conflict (the note was edited meanwhile) still counts as processed — the
+    // user's version wins and the note stays as it is.
+    // Skip a STALE row before paying for a model call. Edit-then-Send and Enrich
+    // now each leave the row queued by the earlier save behind; by the time it
+    // drains, the note has been rewritten or already enriched, and the baseline
+    // guard below would drop the reply anyway — after a full LLM round trip.
+    // Only checked when the baseline bytes are known (a file:// vault with an
+    // mtime baseline relies on that guard alone).
+    if (payload.baselineContent != null) {
+      const current = await readNote(payload.filepath).catch(() => null);
+      if (current !== payload.baselineContent) return;
+    }
+    // The model call stays HERE (not inside enrichPersonInPlace) so a failure
+    // keeps its type — drainQueue classifies a row as permanent or not-configured
+    // from it. Only the guarded merge-and-write is shared.
+    const result = await enrichPerson(
+      { ocrResult: payload.ocrResult, context: payload.context },
+      { vaultContext },
+    );
+    await applyEnrichedPerson(
+      {
+        filepath: payload.filepath,
+        expectedMtime: payload.baselineMtime ?? null,
+        expectedContent: payload.baselineContent ?? null,
+        preserveFrontmatterFrom: payload.baselineContent ?? undefined,
+        neverPreserve: RAW_NOTE_MARKER_FIELDS,
+        tags: payload.tags ?? [],
+        location: payload.location,
+        vaultContext,
+      },
+      result.markdown,
+    );
   } else if (payload.mode === "person") {
     const result = await enrichPerson(
       { ocrResult: payload.ocrResult, context: payload.context },

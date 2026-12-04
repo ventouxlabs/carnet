@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// The pre-flight probe is covered by enrichmentPreflight.test.ts and the
+// dispatcher's use of it by dispatcherOffline.test.ts; here it must not issue
+// its own fetch, or every fetch-call-count assertion below counts the probe.
+vi.mock("./enrichmentPreflight", () => ({
+  isProviderReachable: vi.fn(async () => true),
+  resetPreflightCache: vi.fn(),
+}));
+
 // ── Phase 3 (LLM provider list — see
 // docs/superpowers/specs/2026-07-31-llm-provider-list-design.md): the
 // offline fallback chain, vision routing, probeVisionReadiness credential

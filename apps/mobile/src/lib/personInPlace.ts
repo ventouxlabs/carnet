@@ -37,6 +37,13 @@ export type EnrichInPlaceOutcome =
   | { kind: "conflict" }
   | { kind: "failed"; transient: boolean; reason: string };
 
+/** Frontmatter keys that mark a note as a RAW save-first capture (`rev` is the
+ * raw note's revision token, `status` is `pending-enrich`). A leaf constant, so
+ * finishEnrichment and the queue drain can use it without importing
+ * ideaSaveFirst's dependency chain. Never carried onto an enriched note, or it
+ * would stay `pending-enrich` forever. */
+export const RAW_NOTE_MARKER_FIELDS = ["rev", "status"] as const;
+
 export interface EnrichPersonInPlaceInput {
   filepath: string;
   /** Baseline read BEFORE the model call — see finishEnrichment.ts. */
@@ -49,6 +56,11 @@ export interface EnrichPersonInPlaceInput {
   /** The note as it exists on disk. Every frontmatter field it carries that the
    * model's output leaves empty is carried over — see preserveFrontmatterFields. */
   preserveFrontmatterFrom?: string;
+  /** Extra frontmatter keys that must NOT be carried over from
+   * `preserveFrontmatterFrom`, on top of the always-excluded
+   * tags/fallback/enhanced. A raw save-first note passes `status` and `rev` so
+   * its `pending-enrich` marker cannot survive onto the enriched note. */
+  neverPreserve?: readonly string[];
   /** Re-merged onto the model's output, which knows nothing about them. */
   tags: string[];
   location?: string;
@@ -93,6 +105,20 @@ export async function enrichPersonInPlace(
     return { kind: "failed", transient, reason };
   }
 
+  return applyEnrichedPerson(input, enriched);
+}
+
+/**
+ * Merge the note's own metadata onto a model reply and write it in place,
+ * guarded against a concurrent edit. Split out of enrichPersonInPlace so the
+ * queue drain — which needs the model call's TYPED errors to classify a row as
+ * permanent or transient — can call the model itself and still apply the result
+ * through exactly this pipeline.
+ */
+export async function applyEnrichedPerson(
+  input: Omit<EnrichPersonInPlaceInput, "ocrResult" | "context">,
+  enriched: string,
+): Promise<EnrichInPlaceOutcome> {
   // Before anything else: the re-enrich prompt is fed the BODY only, so every
   // contact field the note carried (email/phone/company/linkedin/met/where, and
   // anything the user added by hand) is invisible to the model and comes back
@@ -105,7 +131,10 @@ export async function enrichPersonInPlace(
   // fresh tags got overwritten with the note's older list.
   let md = input.preserveFrontmatterFrom
     ? preserveFrontmatterFields(
-        enriched, input.preserveFrontmatterFrom, ["tags", "fallback", "enhanced"], ["created"],
+        enriched,
+        input.preserveFrontmatterFrom,
+        ["tags", "fallback", "enhanced", ...(input.neverPreserve ?? [])],
+        ["created"],
       )
     : enriched;
   md = injectAttachments(md, input.attachments ?? []);

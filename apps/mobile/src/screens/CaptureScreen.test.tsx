@@ -86,6 +86,44 @@ vi.mock("../lib/ideaSaveFirst", () => ({
   })),
 }));
 
+// The offline Person save is unit-tested in personOfflineSave.test.ts and
+// personSaveFirst.test.ts; here only the screen's wiring around it matters.
+vi.mock("../lib/personOfflineSave", () => ({
+  saveRawPersonOffline: vi.fn(async () => ({
+    filepath: "file:///v/People/ada-lovelace.md",
+    mtime: 5,
+    markdown: "---\nstatus: pending-enrich\n---\nAda Lovelace\n",
+    queued: true,
+    historyWrite: Promise.resolve(),
+  })),
+}));
+vi.mock("../lib/journalOfflineSave", () => ({
+  saveRawJournalOffline: vi.fn(async () => ({
+    id: "k3x9a-q7w2",
+    date: "2026-12-03",
+    filepath: "file:///v/Journal/2026-12-03.md",
+    markdown: "DAYFILE",
+    queued: true,
+    historyWrite: Promise.resolve(),
+  })),
+  buildJournalRetryPayload: vi.fn(() => ({ mode: "journal" })),
+  toSaveFirstOutcome: vi.fn((o: { kind: string; markdown?: string; transient?: boolean; reason?: string }) =>
+    o.kind === "updated"
+      ? { kind: "updated", markdown: o.markdown }
+      : o.kind === "failed"
+        ? { kind: "failed", transient: o.transient, reason: o.reason }
+        : { kind: "conflict" },
+  ),
+}));
+vi.mock("../lib/journalRawEntry", () => ({
+  finishJournalEntry: vi.fn(async () => ({ kind: "updated", filepath: "f", markdown: "ENRICHED DAY" })),
+  editRawJournalEntry: vi.fn(async () => ({ filepath: "file:///v/Journal/2026-12-03.md", markdown: "EDITED DAY" })),
+}));
+vi.mock("../lib/personSaveFirst", () => ({
+  enrichRawPersonInPlace: vi.fn(async () => ({ kind: "updated", markdown: "# Ada\n" })),
+  buildPersonRetryPayload: vi.fn(() => ({ mode: "person" })),
+}));
+
 // Place resolution is network/native-backed; unit-tested in mapsLink.test.ts
 // and location.test.ts. Here we only care that resolved places reach the save.
 vi.mock("../lib/mapsLink", () => ({ resolveMapsLink: vi.fn() }));
@@ -126,6 +164,10 @@ import { getSettings } from "../lib/settings";
 import { enrichIdea, enrichJournal, enrichPerson } from "../lib/dispatcher";
 import { recordCapture, removeFromHistoryByFilepath } from "../lib/storage";
 import { enqueue } from "../lib/queue";
+import { saveRawPersonOffline } from "../lib/personOfflineSave";
+import { enrichRawPersonInPlace } from "../lib/personSaveFirst";
+import { saveRawJournalOffline } from "../lib/journalOfflineSave";
+import { editRawJournalEntry, finishJournalEntry } from "../lib/journalRawEntry";
 import { persistAttachments } from "../lib/attachmentPersistence";
 import { clearDraft as clearDraftMock } from "../lib/captureDraft";
 import { upsertNoteInIndex } from "../lib/vault";
@@ -315,6 +357,92 @@ describe("CaptureScreen (idea)", () => {
     // The raw note was still written and recorded before the failure.
     expect(writeRawIdea).toHaveBeenCalled();
     expect(recordCapture).toHaveBeenCalled();
+  });
+
+  describe("saved raw note waiting for enrichment (offline)", () => {
+    async function captureOffline(text = "my idea") {
+      vi.mocked(enrichIdeaInPlace).mockResolvedValueOnce({
+        kind: "failed",
+        transient: true,
+        reason: "network down",
+      });
+      const view = renderScreen();
+      const input = await screen.findByPlaceholderText("What's on your mind?");
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.click(screen.getByText("Send"));
+      await screen.findByText("Saved to vault");
+      return view;
+    }
+
+    it("offers Enrich now and Edit — not just an informational banner", async () => {
+      await captureOffline();
+      expect(screen.getByText(/enrichment queued/)).toBeTruthy();
+      expect(screen.getByText("Enrich now")).toBeTruthy();
+      expect(screen.getByText("Edit")).toBeTruthy();
+      // A queued (transient) state is not the degraded wording.
+      expect(screen.queryByText(/Your note is safe in the vault/)).toBeNull();
+    });
+
+    it("Enrich now re-runs enrichment on the saved note and closes on success", async () => {
+      const { navigation } = await captureOffline();
+      vi.mocked(enrichIdeaInPlace).mockClear();
+      fireEvent.click(screen.getByText("Enrich now"));
+      await waitFor(() => expect(enrichIdeaInPlace).toHaveBeenCalledTimes(1));
+      expect(enrichIdeaInPlace).toHaveBeenCalledWith(
+        expect.objectContaining({ filepath: "file:///v/Ideas/my-idea.md", text: "my idea" }),
+      );
+      await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+    });
+
+    it("Enrich now that fails offline again keeps the buttons available", async () => {
+      await captureOffline();
+      vi.mocked(enrichIdeaInPlace).mockResolvedValueOnce({
+        kind: "failed",
+        transient: true,
+        reason: "still offline",
+      });
+      fireEvent.click(screen.getByText("Enrich now"));
+      await waitFor(() => expect(enrichIdeaInPlace).toHaveBeenCalledTimes(2));
+      expect(await screen.findByText("Enrich now")).toBeTruthy();
+      expect(screen.getByText("Edit")).toBeTruthy();
+    });
+
+    it("Edit restores the text and re-saving rewrites the SAME note, not a second one", async () => {
+      await captureOffline("my idea");
+      vi.mocked(writeRawIdea).mockClear();
+      fireEvent.click(screen.getByText("Edit"));
+
+      const input = (await screen.findByPlaceholderText(
+        "What's on your mind?",
+      )) as HTMLTextAreaElement;
+      expect(input.value).toBe("my idea");
+
+      fireEvent.change(input, { target: { value: "my edited idea" } });
+      fireEvent.click(screen.getByText("Send"));
+
+      await waitFor(() =>
+        expect(rewriteRawIdea).toHaveBeenCalledWith(
+          expect.objectContaining({
+            filepath: "file:///v/Ideas/my-idea.md",
+            text: "my edited idea",
+          }),
+          expect.any(Date),
+        ),
+      );
+      expect(writeRawIdea).not.toHaveBeenCalled();
+    });
+
+    it("does not offer Enrich now once enrichment has landed (conflict notice only)", async () => {
+      vi.mocked(enrichIdeaInPlace).mockResolvedValueOnce({ kind: "conflict" });
+      renderScreen();
+      const input = await screen.findByPlaceholderText("What's on your mind?");
+      fireEvent.change(input, { target: { value: "my idea" } });
+      fireEvent.click(screen.getByText("Send"));
+      await screen.findByText("Saved to vault");
+      expect(screen.queryByText("Enrich now")).toBeNull();
+      // …but the note can still be reopened.
+      expect(screen.getByText("Edit")).toBeTruthy();
+    });
   });
 
   it("submitting-phase label names the configured backend, not a hardcoded OmniRoute", async () => {
@@ -761,26 +889,43 @@ describe("CaptureScreen — Edit during a multi-await continuation", () => {
     expect(writeRawIdea).toHaveBeenCalledTimes(1);
   });
 
-  it("Edit landing mid-handleCaptureError does not wipe the restored draft or the saved draft file", async () => {
-    // handleCaptureError runs with the Edit button still on screen and clears
-    // every input once the enqueue lands — including the draft the user just
-    // went back to editing, while the un-edited capture stays queued.
-    const queued = deferred<void>();
+  it("Edit landing mid raw-journal-save does not wipe the restored draft or the saved draft file", async () => {
+    // The offline path writes the raw entry and then clears every input — including
+    // the draft the user just went back to editing, if Edit landed mid-write.
+    const written = deferred<Awaited<ReturnType<typeof saveRawJournalOffline>>>();
     vi.mocked(enrichJournal).mockRejectedValueOnce(new Error("network down"));
-    vi.mocked(enqueue).mockReturnValueOnce(queued.promise);
+    vi.mocked(saveRawJournalOffline).mockReturnValueOnce(written.promise);
 
     renderScreen("journal");
     const input = await screen.findByPlaceholderText("Transcript — speak or type");
     fireEvent.change(input, { target: { value: "walked the dog" } });
     fireEvent.click(screen.getByText("Send"));
-    await waitFor(() => expect(enqueue).toHaveBeenCalled());
+    await waitFor(() => expect(saveRawJournalOffline).toHaveBeenCalled());
 
     fireEvent.click(await screen.findByText("Edit"));
-    queued.resolve();
+    written.resolve({
+      id: "k3x9a-q7w2",
+      date: "2026-12-03",
+      filepath: "file:///v/Journal/2026-12-03.md",
+      markdown: "DAYFILE",
+      queued: true,
+      historyWrite: Promise.resolve(),
+    });
 
     await waitFor(() => expect(screen.getByDisplayValue("walked the dog")).toBeTruthy());
-    expect(screen.queryByText("Offline — capture queued.")).toBeNull();
+    expect(screen.queryByText("Saved to vault")).toBeNull();
     expect(clearDraftMock).not.toHaveBeenCalled();
+
+    // The entry IS in the day file (the write was already in flight), so the next
+    // Send must resume it — not append a second copy.
+    vi.mocked(saveRawJournalOffline).mockClear();
+    fireEvent.click(screen.getByText("Send"));
+    await waitFor(() => expect(editRawJournalEntry).toHaveBeenCalled());
+    expect(editRawJournalEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ date: "2026-12-03", id: "k3x9a-q7w2", text: "walked the dog" }),
+      expect.any(Object),
+    );
+    expect(saveRawJournalOffline).not.toHaveBeenCalled();
   });
 
   it("Edit landing during persistAttachments writes no note at all, so the resubmit writes exactly one", async () => {
@@ -1105,5 +1250,336 @@ describe("CaptureScreen (note)", () => {
         }),
       ),
     );
+  });
+});
+
+describe("CaptureScreen (person) — offline", () => {
+  /** What dispatcher raises when there is no connection: a plain network
+   * error, which captureErrorDecision classifies as transient. */
+  const OFFLINE = new Error("OmniRoute network error — no connection");
+
+  async function capturePersonOffline() {
+    vi.mocked(enrichPerson).mockRejectedValueOnce(OFFLINE);
+    const view = renderScreen("person");
+    const input = await screen.findByPlaceholderText("Card text — scan or type");
+    fireEvent.change(input, { target: { value: "Ada Lovelace" } });
+    fireEvent.click(screen.getByText("Send"));
+    await screen.findByText("Saved to vault");
+    return view;
+  }
+
+  it("saves a raw note instead of parking the capture in the opaque queue", async () => {
+    await capturePersonOffline();
+    expect(saveRawPersonOffline).toHaveBeenCalledWith(
+      expect.objectContaining({
+        person: expect.objectContaining({ ocrResult: "Ada Lovelace" }),
+      }),
+    );
+    // The retry is queued INSIDE saveRawPersonOffline, against the note on
+    // disk — the screen must not also enqueue a second, note-less copy.
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(screen.getByText(/enrichment queued/)).toBeTruthy();
+    expect(screen.queryByText("Offline — capture queued.")).toBeNull();
+  });
+
+  it("offers Enrich now and Edit", async () => {
+    await capturePersonOffline();
+    expect(screen.getByText("Enrich now")).toBeTruthy();
+    expect(screen.getByText("Edit")).toBeTruthy();
+  });
+
+  it("Enrich now enriches the saved note in place and closes on success", async () => {
+    const { navigation } = await capturePersonOffline();
+    fireEvent.click(screen.getByText("Enrich now"));
+    await waitFor(() => expect(enrichRawPersonInPlace).toHaveBeenCalledTimes(1));
+    expect(enrichRawPersonInPlace).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filepath: "file:///v/People/ada-lovelace.md",
+        person: expect.objectContaining({ ocrResult: "Ada Lovelace" }),
+      }),
+    );
+    await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+  });
+
+  it("Edit restores the card text; Send rewrites the SAME note and enriches it — no preview, no twin", async () => {
+    await capturePersonOffline();
+    vi.mocked(saveRawPersonOffline).mockClear();
+    vi.mocked(enrichPerson).mockClear();
+    fireEvent.click(screen.getByText("Edit"));
+    expect(await screen.findByDisplayValue("Ada Lovelace")).toBeTruthy();
+
+    fireEvent.click(screen.getByText("Send"));
+    await waitFor(() => expect(saveRawPersonOffline).toHaveBeenCalled());
+    expect(saveRawPersonOffline).toHaveBeenCalledWith(
+      expect.objectContaining({ resumeFilepath: "file:///v/People/ada-lovelace.md" }),
+    );
+    // Enriched in place — NOT through the preview-and-confirm path, which would
+    // write a second note beside the raw one.
+    await waitFor(() => expect(enrichRawPersonInPlace).toHaveBeenCalled());
+    expect(enrichPerson).not.toHaveBeenCalled();
+    expect(screen.queryByText("Save")).toBeNull();
+  });
+
+  it("Edit tapped mid raw-person-write resumes that note instead of writing a second", async () => {
+    const written = deferred<Awaited<ReturnType<typeof saveRawPersonOffline>>>();
+    vi.mocked(enrichPerson).mockRejectedValueOnce(OFFLINE);
+    vi.mocked(saveRawPersonOffline).mockReturnValueOnce(written.promise);
+    renderScreen("person");
+    const input = await screen.findByPlaceholderText("Card text — scan or type");
+    fireEvent.change(input, { target: { value: "Ada Lovelace" } });
+    fireEvent.click(screen.getByText("Send"));
+    await waitFor(() => expect(saveRawPersonOffline).toHaveBeenCalled());
+
+    fireEvent.click(await screen.findByText("Edit"));
+    written.resolve({
+      filepath: "file:///v/People/ada-lovelace.md",
+      mtime: 5,
+      markdown: "RAW",
+      queued: true,
+      historyWrite: Promise.resolve(),
+    });
+    await waitFor(() => expect(screen.getByDisplayValue("Ada Lovelace")).toBeTruthy());
+    expect(screen.queryByText("Saved to vault")).toBeNull();
+
+    vi.mocked(saveRawPersonOffline).mockClear();
+    fireEvent.click(screen.getByText("Send"));
+    await waitFor(() => expect(saveRawPersonOffline).toHaveBeenCalled());
+    expect(saveRawPersonOffline).toHaveBeenCalledWith(
+      expect.objectContaining({ resumeFilepath: "file:///v/People/ada-lovelace.md" }),
+    );
+  });
+
+  it("Edit tapped DURING Enrich now restores the saved words and resumes the same note", async () => {
+    // The saved flow has already cleared the form, so Edit must put it back —
+    // and aim the next Send at the raw note, or it overwrites that note's words
+    // with whatever the user types into an empty form.
+    await capturePersonOffline();
+    const enriching = deferred<Awaited<ReturnType<typeof enrichRawPersonInPlace>>>();
+    vi.mocked(enrichRawPersonInPlace).mockReturnValueOnce(enriching.promise);
+    fireEvent.click(screen.getByText("Enrich now"));
+    await waitFor(() => expect(enrichRawPersonInPlace).toHaveBeenCalled());
+
+    fireEvent.click(await screen.findByText("Edit"));
+    expect(await screen.findByDisplayValue("Ada Lovelace")).toBeTruthy();
+
+    vi.mocked(saveRawPersonOffline).mockClear();
+    fireEvent.click(screen.getByText("Send"));
+    await waitFor(() => expect(saveRawPersonOffline).toHaveBeenCalled());
+    expect(saveRawPersonOffline).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resumeFilepath: "file:///v/People/ada-lovelace.md",
+        person: expect.objectContaining({ ocrResult: "Ada Lovelace" }),
+      }),
+    );
+    enriching.resolve({ kind: "updated", markdown: "# Ada\n" });
+  });
+
+  it("a permanent failure still surfaces its message and keeps the form (no raw note)", async () => {
+    const { isPermanentError } = await import("../lib/dispatcher");
+    vi.mocked(isPermanentError).mockReturnValueOnce(true);
+    vi.mocked(enrichPerson).mockRejectedValueOnce(new Error("bad api key"));
+    renderScreen("person");
+    const input = await screen.findByPlaceholderText("Card text — scan or type");
+    fireEvent.change(input, { target: { value: "Ada Lovelace" } });
+    fireEvent.click(screen.getByText("Send"));
+
+    expect(await screen.findByText("bad api key")).toBeTruthy();
+    expect(saveRawPersonOffline).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue("Ada Lovelace")).toBeTruthy();
+  });
+});
+
+describe("CaptureScreen (journal) — offline", () => {
+  const OFFLINE = new Error("OmniRoute network error — no connection");
+
+  async function captureJournalOffline(value = "walked to the office") {
+    vi.mocked(enrichJournal).mockRejectedValueOnce(OFFLINE);
+    const view = renderScreen("journal");
+    const input = await screen.findByPlaceholderText("Transcript — speak or type");
+    fireEvent.change(input, { target: { value } });
+    fireEvent.click(screen.getByText("Send"));
+    await screen.findByText("Saved to vault");
+    return view;
+  }
+
+  it("writes the raw entry into today's day file instead of the opaque queue", async () => {
+    await captureJournalOffline();
+    expect(saveRawJournalOffline).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entry: expect.objectContaining({ text: "walked to the office" }),
+      }),
+    );
+    // The retry is queued INSIDE saveRawJournalOffline, against the entry in the
+    // file — the screen must not also enqueue a second, entry-less copy.
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(screen.getByText(/enrichment queued/)).toBeTruthy();
+    expect(screen.queryByText("Offline — capture queued.")).toBeNull();
+  });
+
+  it("offers Enrich now and Edit, and clears the form", async () => {
+    await captureJournalOffline();
+    expect(screen.getByText("Enrich now")).toBeTruthy();
+    expect(screen.getByText("Edit")).toBeTruthy();
+    expect(clearDraftMock).toHaveBeenCalled();
+  });
+
+  it("Enrich now enriches that entry in place and closes on success", async () => {
+    const { navigation } = await captureJournalOffline();
+    fireEvent.click(screen.getByText("Enrich now"));
+    await waitFor(() => expect(finishJournalEntry).toHaveBeenCalledTimes(1));
+    expect(finishJournalEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ date: "2026-12-03", id: "k3x9a-q7w2" }),
+      expect.any(Object),
+    );
+    await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+    // The index is refreshed from the WHOLE day file the enrichment produced.
+    expect(upsertNoteInIndex).toHaveBeenCalledWith(
+      "file:///v/Journal/2026-12-03.md",
+      "ENRICHED DAY",
+      expect.anything(),
+    );
+  });
+
+  it("Enrich now that fails offline again keeps the buttons", async () => {
+    await captureJournalOffline();
+    vi.mocked(finishJournalEntry).mockResolvedValueOnce({
+      kind: "failed",
+      transient: true,
+      reason: "still offline",
+    });
+    fireEvent.click(screen.getByText("Enrich now"));
+    await waitFor(() => expect(finishJournalEntry).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Enrich now")).toBeTruthy();
+    expect(screen.getByText("Edit")).toBeTruthy();
+  });
+
+  it("a permanent failure on Enrich now shows the degraded wording and Re-enrich", async () => {
+    await captureJournalOffline();
+    vi.mocked(finishJournalEntry).mockResolvedValueOnce({
+      kind: "failed",
+      transient: false,
+      reason: "bad api key",
+    });
+    fireEvent.click(screen.getByText("Enrich now"));
+    expect(await screen.findByText(/bad api key/)).toBeTruthy();
+    expect(screen.getByText("Re-enrich")).toBeTruthy();
+  });
+
+  it("an entry deleted in Obsidian is reported as kept-as-is, with no Enrich now", async () => {
+    await captureJournalOffline();
+    vi.mocked(finishJournalEntry).mockResolvedValueOnce({ kind: "missing" });
+    fireEvent.click(screen.getByText("Enrich now"));
+    expect(await screen.findByText(/your version was kept/)).toBeTruthy();
+    expect(screen.queryByText("Enrich now")).toBeNull();
+  });
+
+  it("Edit restores the words; Send rewrites THAT entry and enriches it — never a second entry", async () => {
+    const { navigation } = await captureJournalOffline("walked to the ofice");
+    vi.mocked(saveRawJournalOffline).mockClear();
+    vi.mocked(enrichJournal).mockClear();
+    fireEvent.click(screen.getByText("Edit"));
+
+    const input = (await screen.findByPlaceholderText("Transcript — speak or type")) as HTMLTextAreaElement;
+    expect(input.value).toBe("walked to the ofice");
+    fireEvent.change(input, { target: { value: "walked to the office" } });
+    fireEvent.click(screen.getByText("Send"));
+
+    await waitFor(() => expect(editRawJournalEntry).toHaveBeenCalled());
+    expect(editRawJournalEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ date: "2026-12-03", id: "k3x9a-q7w2", text: "walked to the office" }),
+      expect.any(Object),
+    );
+    await waitFor(() => expect(finishJournalEntry).toHaveBeenCalled());
+    // Enriched in place — not via the preview-and-append path, and not a new entry.
+    expect(enrichJournal).not.toHaveBeenCalled();
+    expect(saveRawJournalOffline).not.toHaveBeenCalled();
+    await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+  });
+
+  it("Edit on an entry that is gone from the file falls back to a brand-new capture", async () => {
+    await captureJournalOffline();
+    vi.mocked(saveRawJournalOffline).mockClear();
+    vi.mocked(editRawJournalEntry).mockResolvedValueOnce(null);
+    vi.mocked(enrichJournal).mockRejectedValueOnce(OFFLINE);
+
+    fireEvent.click(screen.getByText("Edit"));
+    await screen.findByDisplayValue("walked to the office");
+    fireEvent.click(screen.getByText("Send"));
+
+    // Nothing to resume, so the words are captured again rather than lost.
+    await waitFor(() => expect(saveRawJournalOffline).toHaveBeenCalledTimes(1));
+  });
+
+  it("Edit tapped DURING Enrich now restores the saved words and resumes the same entry", async () => {
+    await captureJournalOffline("walked to the office");
+    const enriching = deferred<Awaited<ReturnType<typeof finishJournalEntry>>>();
+    vi.mocked(finishJournalEntry).mockReturnValueOnce(enriching.promise);
+    fireEvent.click(screen.getByText("Enrich now"));
+    await waitFor(() => expect(finishJournalEntry).toHaveBeenCalled());
+
+    fireEvent.click(await screen.findByText("Edit"));
+    expect(await screen.findByDisplayValue("walked to the office")).toBeTruthy();
+
+    // The abandoned enrichment must not land on words being rewritten.
+    const apply = vi.mocked(finishJournalEntry).mock.calls[0][0].shouldApply;
+    expect(apply?.()).toBe(false);
+
+    vi.mocked(saveRawJournalOffline).mockClear();
+    fireEvent.click(screen.getByText("Send"));
+    await waitFor(() => expect(editRawJournalEntry).toHaveBeenCalled());
+    expect(editRawJournalEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "k3x9a-q7w2", text: "walked to the office" }),
+      expect.any(Object),
+    );
+    // Resumed — never a second raw entry beside the first.
+    expect(saveRawJournalOffline).not.toHaveBeenCalled();
+    enriching.resolve({ kind: "cancelled" });
+  });
+
+  it("Edit tapped during the enrichment that follows an Edit-then-Send resumes the entry again", async () => {
+    await captureJournalOffline("walked to the ofice");
+    fireEvent.click(screen.getByText("Edit"));
+    const input = (await screen.findByPlaceholderText("Transcript — speak or type")) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "walked to the office" } });
+
+    const enriching = deferred<Awaited<ReturnType<typeof finishJournalEntry>>>();
+    vi.mocked(finishJournalEntry).mockReturnValueOnce(enriching.promise);
+    fireEvent.click(screen.getByText("Send"));
+    await waitFor(() => expect(editRawJournalEntry).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(finishJournalEntry).toHaveBeenCalled());
+
+    // The Send cleared the form and dropped the edit target; Edit must restore both.
+    fireEvent.click(await screen.findByText("Edit"));
+    expect(await screen.findByDisplayValue("walked to the office")).toBeTruthy();
+
+    vi.mocked(saveRawJournalOffline).mockClear();
+    fireEvent.click(screen.getByText("Send"));
+    await waitFor(() => expect(editRawJournalEntry).toHaveBeenCalledTimes(2));
+    expect(saveRawJournalOffline).not.toHaveBeenCalled();
+    enriching.resolve({ kind: "cancelled" });
+  });
+
+  it("a permanent failure surfaces its message and keeps the form (nothing is written)", async () => {
+    const { isPermanentError } = await import("../lib/dispatcher");
+    vi.mocked(isPermanentError).mockReturnValueOnce(true);
+    vi.mocked(enrichJournal).mockRejectedValueOnce(new Error("bad api key"));
+    renderScreen("journal");
+    const input = await screen.findByPlaceholderText("Transcript — speak or type");
+    fireEvent.change(input, { target: { value: "walked the dog" } });
+    fireEvent.click(screen.getByText("Send"));
+
+    expect(await screen.findByText("bad api key")).toBeTruthy();
+    expect(saveRawJournalOffline).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue("walked the dog")).toBeTruthy();
+  });
+
+  it("an online capture is unchanged: preview, not a raw entry", async () => {
+    vi.mocked(enrichJournal).mockResolvedValueOnce({ markdown: "# Day\n", model: "m" });
+    renderScreen("journal");
+    const input = await screen.findByPlaceholderText("Transcript — speak or type");
+    fireEvent.change(input, { target: { value: "walked the dog" } });
+    fireEvent.click(screen.getByText("Send"));
+    expect(await screen.findByText("Save")).toBeTruthy();
+    expect(saveRawJournalOffline).not.toHaveBeenCalled();
   });
 });

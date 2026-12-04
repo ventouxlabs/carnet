@@ -141,6 +141,13 @@ vi.mock("./llmClient", () => ({
 
 // ── Mock writer ───────────────────────────────────────────────────────────────
 
+// The raw-first journal drain is covered end to end (real writer, in-memory fs)
+// by journalRawEntry.test.ts; here only the queue's routing and bookkeeping of
+// such a row matter.
+vi.mock("./journalRawEntry", () => ({
+  enrichPendingJournalEntry: vi.fn(async () => ({ kind: "updated", filepath: "f", markdown: "m" })),
+}));
+
 vi.mock("./writer", () => ({
   writeIdea: vi.fn().mockResolvedValue({ filepath: "file:///carnet/Ideas/test-idea.md" }),
   writeNote: vi.fn().mockResolvedValue({ filepath: "file:///carnet/Notes/test-note.md" }),
@@ -473,6 +480,205 @@ describe("drainQueue", () => {
     );
     expect(vi.mocked(writePerson)).toHaveBeenCalled();
     expect(rows().length).toBe(0);
+  });
+
+  describe("raw-first person rows (filepath set)", () => {
+    const RAW = "---\ncreated: 2026-12-03T06:40:00.000Z\nstatus: pending-enrich\nrev: r1\n---\nmet\n\nJane Doe CEO\n";
+
+    // The note on disk is still exactly what was saved — the normal case.
+    beforeEach(async () => {
+      const { readNote } = await import("./writer");
+      vi.mocked(readNote).mockReset();
+      vi.mocked(readNote).mockResolvedValue(RAW);
+    });
+
+    it("enriches the note already on disk in place instead of writing a second one", async () => {
+      const { enrichPerson } = await import("./llmClient");
+      const { writePerson, updateNoteIfUnchanged } = await import("./writer");
+      vi.mocked(writePerson).mockClear();
+      vi.mocked(updateNoteIfUnchanged).mockClear();
+      vi.mocked(enrichPerson).mockClear();
+
+      await enqueue({
+        mode: "person",
+        ocrResult: "Jane Doe CEO",
+        context: "met",
+        tags: ["lead"],
+        filepath: "file:///carnet/People/jane-doe-ceo.md",
+        baselineMtime: 9,
+        baselineContent: RAW,
+      });
+      await drainQueue();
+
+      expect(vi.mocked(enrichPerson)).toHaveBeenCalledTimes(1);
+      // Guarded in-place write, carrying both baselines — never a twin file.
+      expect(vi.mocked(updateNoteIfUnchanged)).toHaveBeenCalledWith(
+        "file:///carnet/People/jane-doe-ceo.md",
+        expect.any(String),
+        9,
+        RAW,
+      );
+      expect(vi.mocked(writePerson)).not.toHaveBeenCalled();
+      expect(rows().length).toBe(0);
+    });
+
+    it("does not carry the pending-enrich marker onto the drained note", async () => {
+      const { updateNoteIfUnchanged } = await import("./writer");
+      vi.mocked(updateNoteIfUnchanged).mockClear();
+
+      await enqueue({
+        mode: "person",
+        ocrResult: "Jane Doe CEO",
+        context: "met",
+        filepath: "file:///carnet/People/jane-doe-ceo.md",
+        baselineMtime: null,
+        baselineContent: RAW,
+      });
+      await drainQueue();
+
+      const written = vi.mocked(updateNoteIfUnchanged).mock.calls[0][1] as string;
+      expect(written).not.toContain("pending-enrich");
+      expect(written).not.toContain("rev:");
+      expect(written).toContain("created: 2026-12-03T06:40:00.000Z");
+    });
+
+    it("counts a conflict (note edited meanwhile) as processed — the user's version wins", async () => {
+      const { updateNoteIfUnchanged } = await import("./writer");
+      vi.mocked(updateNoteIfUnchanged).mockResolvedValueOnce({ ok: false } as never);
+
+      await enqueue({
+        mode: "person",
+        ocrResult: "Jane Doe CEO",
+        context: "met",
+        filepath: "file:///carnet/People/jane-doe-ceo.md",
+        baselineMtime: 9,
+        baselineContent: RAW,
+      });
+      await drainQueue();
+
+      expect(rows().length).toBe(0);
+    });
+
+    it("skips a STALE row without paying for a model call (the note was rewritten or enriched)", async () => {
+      const { enrichPerson } = await import("./llmClient");
+      const { readNote, updateNoteIfUnchanged } = await import("./writer");
+      vi.mocked(enrichPerson).mockClear();
+      vi.mocked(updateNoteIfUnchanged).mockClear();
+      // Edit-then-Send (or an earlier Enrich now) changed the bytes since this row was queued.
+      vi.mocked(readNote).mockResolvedValue(RAW.replace("rev: r1", "rev: r2"));
+
+      await enqueue({
+        mode: "person",
+        ocrResult: "Jane Doe CEO",
+        context: "met",
+        filepath: "file:///carnet/People/jane-doe-ceo.md",
+        baselineMtime: 9,
+        baselineContent: RAW,
+      });
+      await drainQueue();
+
+      expect(vi.mocked(enrichPerson)).not.toHaveBeenCalled();
+      expect(vi.mocked(updateNoteIfUnchanged)).not.toHaveBeenCalled();
+      expect(rows().length).toBe(0); // processed, not retried forever
+    });
+
+    it("skips a row whose note was deleted, also without a model call", async () => {
+      const { enrichPerson } = await import("./llmClient");
+      const { readNote } = await import("./writer");
+      vi.mocked(enrichPerson).mockClear();
+      vi.mocked(readNote).mockRejectedValue(new Error("File not found"));
+
+      await enqueue({
+        mode: "person",
+        ocrResult: "Jane Doe CEO",
+        context: "met",
+        filepath: "file:///carnet/People/jane-doe-ceo.md",
+        baselineMtime: 9,
+        baselineContent: RAW,
+      });
+      await drainQueue();
+
+      expect(vi.mocked(enrichPerson)).not.toHaveBeenCalled();
+      expect(rows().length).toBe(0);
+    });
+
+    it("keeps the row when the model call fails transiently, so it retries", async () => {
+      const { enrichPerson } = await import("./llmClient");
+      const { updateNoteIfUnchanged } = await import("./writer");
+      vi.mocked(updateNoteIfUnchanged).mockClear();
+      vi.mocked(enrichPerson).mockRejectedValueOnce(new Error("network down"));
+
+      await enqueue({
+        mode: "person",
+        ocrResult: "Jane Doe CEO",
+        context: "met",
+        filepath: "file:///carnet/People/jane-doe-ceo.md",
+        baselineMtime: 9,
+        baselineContent: RAW,
+      });
+      await drainQueue();
+
+      expect(rows().length).toBe(1);
+      expect(vi.mocked(updateNoteIfUnchanged)).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("raw-first journal rows (pendingEntryId set)", () => {
+    const ROW = {
+      mode: "journal" as const,
+      transcript: "walked to the office",
+      notes: "",
+      date: "2026-12-03",
+      pendingEntryId: "k3x9a-q7w2",
+    };
+
+    it("enriches the entry already in the day file instead of appending a second copy", async () => {
+      const { enrichPendingJournalEntry } = await import("./journalRawEntry");
+      const { appendJournal } = await import("./writer");
+      const { enrichJournal } = await import("./llmClient");
+      vi.mocked(enrichPendingJournalEntry).mockClear();
+      vi.mocked(appendJournal).mockClear();
+      vi.mocked(enrichJournal).mockClear();
+
+      await enqueue(ROW);
+      await drainQueue();
+
+      expect(vi.mocked(enrichPendingJournalEntry)).toHaveBeenCalledWith(
+        { date: "2026-12-03", id: "k3x9a-q7w2" },
+        expect.objectContaining({ profileId: expect.any(String) }),
+      );
+      expect(vi.mocked(appendJournal)).not.toHaveBeenCalled();
+      expect(vi.mocked(enrichJournal)).not.toHaveBeenCalled();
+      expect(rows().length).toBe(0);
+    });
+
+    it("counts a vanished entry as processed — it can never succeed, so it must not retry", async () => {
+      const { enrichPendingJournalEntry } = await import("./journalRawEntry");
+      vi.mocked(enrichPendingJournalEntry).mockResolvedValueOnce({ kind: "missing" });
+      await enqueue(ROW);
+      await drainQueue();
+      expect(rows().length).toBe(0);
+    });
+
+    it("keeps the row for a retry when the model call fails transiently", async () => {
+      const { enrichPendingJournalEntry } = await import("./journalRawEntry");
+      vi.mocked(enrichPendingJournalEntry).mockRejectedValueOnce(new Error("network down"));
+      await enqueue(ROW);
+      await drainQueue();
+      expect(rows().length).toBe(1);
+      expect(rows()[0].attempts).toBe(1);
+    });
+
+    it("a row WITHOUT pendingEntryId still takes the classic enrich-then-append path", async () => {
+      const { enrichPendingJournalEntry } = await import("./journalRawEntry");
+      const { appendJournal } = await import("./writer");
+      vi.mocked(enrichPendingJournalEntry).mockClear();
+      vi.mocked(appendJournal).mockClear();
+      await enqueue({ mode: "journal", transcript: "t", notes: "", date: "2026-12-03" });
+      await drainQueue();
+      expect(vi.mocked(enrichPendingJournalEntry)).not.toHaveBeenCalled();
+      expect(vi.mocked(appendJournal)).toHaveBeenCalled();
+    });
   });
 
   it("folds queued attachments into the body before writing (idea)", async () => {

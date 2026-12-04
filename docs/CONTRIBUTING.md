@@ -39,7 +39,7 @@ npm run build:shared   # build shared first — mobile imports @carnet/shared
 | `npm -w @carnet/mobile run typecheck` | `tsc --noEmit` |
 | `npm -w @carnet/mobile run lint` | ESLint — deliberately minimal 3-rule scope (hooks correctness + typed no-floating-promises); see CLAUDE.md before widening |
 | `npm -w @carnet/mobile test` | Vitest suite |
-| `npm -w @carnet/mobile run verify:capture-flow` | Automated equivalent of `docs/smoke-test.md`'s capture-flow checks — 13 suites: writer/writerMarkdown/pairedBinaries/noteNaming/mimeTypes/frontmatter/queue/vault/vaultSearch/journalTagIndex/markdownRoundTrip/retrospective + fixture repro |
+| `npm -w @carnet/mobile run verify:capture-flow` | Automated equivalent of `docs/smoke-test.md`'s capture-flow checks — writer/writerMarkdown/pairedBinaries/noteNaming/mimeTypes/frontmatter/queue/vault/vaultSearch/journalTagIndex/markdownRoundTrip/retrospective/offline-capture (journalPending/journalRawEntry/personSaveFirst/enrichmentPreflight) + fixture repro |
 | `npm -w @carnet/mobile run editor:build` | Build the TenTap WYSIWYG editor-web bundle (Vite) |
 | `npm -w @carnet/mobile run editor:post-build` | Inline the editor-web bundle into one HTML (invoked by `editor:build`) |
 

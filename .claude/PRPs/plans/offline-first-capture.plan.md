@@ -1,0 +1,93 @@
+# Plan: Offline-first capture
+
+Status: in-progress
+
+## Problem
+
+With no connection the app was effectively unusable. Capture waited on an enrichment
+provider; Journal and Person captures that failed were parked in an opaque queue — nothing
+in the vault, nothing to edit, no way to enrich by hand. Reported by the owner as the reason
+they had stopped using Carnet.
+
+## Principle
+
+Capture must never wait on, or fail because of, a missing connection. The user's words are
+written to the vault FIRST, as a plain note they can see and edit; enrichment runs when a
+provider is reachable — automatically (the queue) or on demand (**Enrich now**).
+
+## What shipped
+
+1. **Fast offline detection** — `lib/enrichmentPreflight.ts`, used in
+   `dispatcher.withFallbackChain`. A 4 s HEAD probe of a REMOTE provider's base URL fails the
+   primary attempt in seconds instead of the 20 s request timeout, and the capture then takes
+   the existing fallback-provider / queue path. Skips local providers, blank URLs and cleartext
+   hosts the transport gate refuses. Positives cached 10 s; negatives never cached.
+2. **Saved screen: Enrich now + Edit** for Idea and Note whose enrichment is queued or failed.
+   Edit reuses the existing "rewrite the same note" resubmit path.
+3. **Person offline** — `lib/personSaveFirst.ts`, `lib/personOfflineSave.ts`. A transient
+   failure writes a raw `pending-enrich` note to `People/` and queues an in-place retry
+   (`PersonPayload.filepath` + baselines). `finishPendingEnrichment` now routes a pending
+   Person note through the Person prompt. The `pending-enrich` marker is never carried onto the
+   enriched note (`RAW_NOTE_MARKER_FIELDS`).
+4. **Journal offline** — `lib/journalPending.ts`, `lib/journalRawEntry.ts`,
+   `lib/journalOfflineSave.ts`. The raw words are appended to today's day file between a
+   `<!-- carnet:pending id=… -->` marker pair. Enrichment replaces exactly that span. See
+   "Journal design" below.
+5. **Share** — fails fast via (1); the banner says "you appear to be offline" rather than
+   "AI enrichment failed".
+
+## Journal design (why it is not a file-level re-enrich)
+
+A day file holds many entries, and `finishEnrichment.ts` deliberately refuses whole-file
+re-enrichment of Journal (it would collapse the day). So the unit is the ENTRY:
+
+- **Markers, not headings.** An enriched entry carries `#`/`##` headings of its own, so a
+  heading cannot say where an entry ends. An explicit marker pair can, and is found by exact
+  substring — independent of line endings, of the model's headings, and of the user having
+  edited the words in between. Lookalike markers in the user's text are defused.
+- **Never guess.** An entry is only touched when there is exactly one opening and one closing
+  marker for its id, in order. A deleted, half-deleted, duplicated or reversed pair means "no
+  longer the entry we wrote" and the file is left exactly as the user has it.
+- **No stale snapshot.** The model call runs outside any lock. Its result is applied by
+  `writer.updateJournalDayFile`, which takes the SAME locks as `appendJournal` and re-reads the
+  file under them, so an entry appended (or another drain applied) mid-call is kept and nothing
+  is re-asked of the model.
+- **Edit** rewrites the words in place and then enriches that entry; if the entry has vanished
+  the form is treated as a new capture, so words are never lost. An Edit tapped mid-write, or
+  mid-enrichment, resumes the same entry / discards the abandoned reply (`shouldApply`).
+- **Queue** rows carry `pendingEntryId`; a vanished entry counts as processed (it can never
+  succeed, so it must not burn retries).
+- **Note screen** — ⋮ → Finish enrichment on a day with pending entries enriches them one by
+  one.
+
+## Known limits (deliberate)
+
+- Edit changes the entry's WORDS. Tags added while editing are unioned in and a newly set
+  location replaces the day's; removing a tag/place, or changing places, is done in the file.
+- A raw Journal entry's `people:`/`ideas:` frontmatter is carried onto the day only when the
+  day has none (online, the first entry's frontmatter becomes the day's).
+- Person raw notes are named from the first line of the card text and are not renamed when
+  enrichment lands (the same accepted price as a save-first Idea).
+- The in-app lock protects against Carnet's own writers; against Obsidian/Syncthing, SAF has
+  no atomic compare-and-swap, so the same residual window as every other in-place write exists
+  (re-reading under the lock keeps it to milliseconds).
+- **The probe can be wrong the cautious way.** A probe that times out counts as unreachable
+  (a network that drops packets never answers, and waiting it out is the stall being fixed),
+  so a host that is up but slower than 4 s to answer HEAD is treated as offline: the capture
+  is saved raw and enriched later — never lost, never an error. Failures are cached for 5 s so
+  a drain of N queued rows pays one probe, not N.
+- Stale queue rows (left behind by Edit-then-Send / Enrich now) are skipped without a model
+  call for Person (baseline bytes checked first) and Journal (entry looked up first); an old
+  Idea/Note row still pays a model call before the existing baseline guard drops it.
+- `CaptureScreen.tsx` grew by roughly 500 lines (the Person/Journal raw-entry flows live in
+  it). The remaining state machine (saved/edit/resubmit refs) should move into a hook with its
+  own tests, as the earlier decompositions did — deliberately a separate change, not folded
+  into a behaviour change of this size.
+- Idea with "Preview before saving" on still falls back to the opaque queue offline.
+- The note index does not badge a journal day that has pending entries.
+
+## Acceptance
+
+Automated: `verify:capture-flow` (includes the new suites). Device: the "Offline capture"
+section of `docs/smoke-test.md`. This plan stays `in-progress` until that checklist has
+evidence from a real offline phone.

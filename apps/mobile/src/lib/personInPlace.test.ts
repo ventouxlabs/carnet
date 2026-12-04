@@ -22,7 +22,11 @@ vi.mock("./dispatcher", () => ({
   isInsecureTransportError: vi.fn(() => false),
 }));
 
-import { enrichPersonInPlace } from "./personInPlace";
+import {
+  applyEnrichedPerson,
+  enrichPersonInPlace,
+  RAW_NOTE_MARKER_FIELDS,
+} from "./personInPlace";
 import { updateNoteIfUnchanged } from "./writer";
 import {
   enrichPerson,
@@ -385,5 +389,75 @@ describe("enrichPersonInPlace — capture metadata ownership", () => {
     expect(content).toContain("karakeep_id: saved-id");
     expect(content).toContain('custom: "#1 fan"');
     expect(content).toContain("tags: [person, fresh, user]");
+  });
+});
+
+describe("enrichPersonInPlace — raw save-first notes", () => {
+  const RAW = [
+    "---",
+    "created: 2026-08-08T13:54:22.852Z",
+    "status: pending-enrich",
+    "rev: abc-123",
+    "---",
+    "met at a conference",
+    "",
+    "Ada Lovelace, Analyst",
+    "",
+  ].join("\n");
+
+  it("never carries the pending-enrich marker onto the enriched note", async () => {
+    // The regression this guards: preserveFrontmatterFields copies every field
+    // the model's reply lacks, and a Person reply has no `status`/`rev` — so
+    // without neverPreserve the note would stay `pending-enrich` forever and
+    // "Finish enrichment" would be offered on a note that is already done.
+    const out = await enrichPersonInPlace({
+      filepath: "p.md",
+      expectedMtime: 1,
+      ocrResult: "Ada Lovelace, Analyst",
+      context: "met at a conference",
+      preserveFrontmatterFrom: RAW,
+      neverPreserve: RAW_NOTE_MARKER_FIELDS,
+      tags: [],
+    });
+    if (out.kind !== "updated") throw new Error(`expected updated, got ${out.kind}`);
+    expect(out.markdown).not.toContain("pending-enrich");
+    expect(out.markdown).not.toContain("rev:");
+    // …while the capture moment survives, as it does for an Idea.
+    expect(out.markdown).toContain("created: 2026-08-08T13:54:22.852Z");
+  });
+
+  it("without neverPreserve the marker WOULD leak (proves the guard is load-bearing)", async () => {
+    const out = await enrichPersonInPlace({
+      filepath: "p.md",
+      expectedMtime: 1,
+      ocrResult: "x",
+      context: "",
+      preserveFrontmatterFrom: RAW,
+      tags: [],
+    });
+    if (out.kind !== "updated") throw new Error(`expected updated, got ${out.kind}`);
+    expect(out.markdown).toContain("status: pending-enrich");
+  });
+});
+
+describe("applyEnrichedPerson", () => {
+  it("applies a given reply through the same guarded merge, without calling the model", async () => {
+    const out = await applyEnrichedPerson(
+      { filepath: "p.md", expectedMtime: 5, expectedContent: "raw", tags: ["lead"] },
+      MODEL_OUTPUT,
+    );
+    expect(mockPerson).not.toHaveBeenCalled();
+    expect(mockUpdate).toHaveBeenCalledWith("p.md", expect.any(String), 5, "raw");
+    if (out.kind !== "updated") throw new Error(`expected updated, got ${out.kind}`);
+    expect(out.markdown).toContain("lead");
+  });
+
+  it("reports a conflict when the note changed underneath it", async () => {
+    mockUpdate.mockResolvedValueOnce({ ok: false } as never);
+    const out = await applyEnrichedPerson(
+      { filepath: "p.md", expectedMtime: 5, tags: [] },
+      MODEL_OUTPUT,
+    );
+    expect(out.kind).toBe("conflict");
   });
 });

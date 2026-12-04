@@ -139,6 +139,15 @@ vi.mock("../lib/finishEnrichment", () => ({
   })),
 }));
 
+// The journal day-file finisher is covered end to end (real writer, in-memory
+// filesystem) by journalRawEntry.test.ts; the screen only needs its outcome.
+vi.mock("../lib/journalRawEntry", () => ({
+  finishAllPendingJournalEntries: vi.fn(async () => ({
+    kind: "updated",
+    markdown: "---\ndate: 2026-12-03\n---\n# Enriched day\n\nEnriched body.\n",
+  })),
+}));
+
 // Fully mocked for the same reason as finishEnrichment above: only the
 // exported entry points RecentDetailScreen calls need a double here; the real
 // parse/splice logic is covered in noteReprocess.test.ts / enhanceProse.test.ts.
@@ -193,6 +202,8 @@ import { removeFromHistory, updateCaptureTitleByFilepath } from "../lib/storage"
 import { attachPhotoToNote } from "../lib/attachPhotoToNote";
 import { reEnrichNote, transcribeNote } from "../lib/noteReprocess";
 import { enhanceNoteProse } from "../lib/enhanceProse";
+import { finishAllPendingJournalEntries } from "../lib/journalRawEntry";
+import { pendingBlock } from "../lib/journalPending";
 
 type ScreenProps = Parameters<typeof RecentDetailScreen>[0];
 
@@ -778,6 +789,91 @@ describe("RecentDetailScreen — re-enrich family", () => {
 
     expect(await screen.findByText("File info")).toBeTruthy();
     expect(screen.queryByText("Re-enrich")).toBeNull();
+  });
+
+  describe("a journal day file with entries waiting for enrichment", () => {
+    const JOURNAL_ENTRY: CaptureEntry = {
+      id: "j1",
+      mode: "journal",
+      title: "Journal",
+      filepath: "file:///v/Journal/2026-12-03.md",
+      createdAt: 1_751_975_746_000,
+    };
+    const PENDING_DAY = `---\ndate: 2026-12-03\n---\n# Morning\n\nHello body text.\n\n## 14:02\n\n${pendingBlock("k3x9a-q7w2", "call the dentist")}\n`;
+    const ENRICHED_DAY = "---\ndate: 2026-12-03\n---\n# Morning\n\nHello body text.\n";
+
+    it("offers Finish enrichment — and still not the whole-file Re-enrich", async () => {
+      vi.mocked(readNote).mockResolvedValue(PENDING_DAY);
+      const { navigation } = renderScreen(JOURNAL_ENTRY);
+      await screen.findByText(/Hello body text\./);
+      openActionsSheet(navigation);
+      expect(await screen.findByText("Finish enrichment")).toBeTruthy();
+      expect(screen.queryByText("Re-enrich")).toBeNull();
+    });
+
+    it("does not offer it once every entry is enriched", async () => {
+      vi.mocked(readNote).mockResolvedValue(ENRICHED_DAY);
+      const { navigation } = renderScreen(JOURNAL_ENTRY);
+      await screen.findByText(/Hello body text\./);
+      openActionsSheet(navigation);
+      expect(await screen.findByText("File info")).toBeTruthy();
+      expect(screen.queryByText("Finish enrichment")).toBeNull();
+    });
+
+    it("finishes the entries entry by entry (not the whole file) and refreshes the index", async () => {
+      vi.mocked(readNote).mockResolvedValue(PENDING_DAY);
+      const { navigation } = renderScreen(JOURNAL_ENTRY);
+      await screen.findByText(/Hello body text\./);
+      openActionsSheet(navigation);
+      fireEvent.click(await screen.findByText("Finish enrichment"));
+
+      await waitFor(() =>
+        expect(finishAllPendingJournalEntries).toHaveBeenCalledWith(
+          { filepath: JOURNAL_ENTRY.filepath },
+          expect.objectContaining({ profileId: "default" }),
+        ),
+      );
+      // The whole-file idea/note/person path must not be used for a day file.
+      expect(finishPendingEnrichment).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(upsertNoteInIndex).toHaveBeenCalledWith(
+          JOURNAL_ENTRY.filepath,
+          expect.stringContaining("Enriched body."),
+          "default",
+        ),
+      );
+    });
+
+    it("keeps the work and says why when a LATER entry failed", async () => {
+      vi.mocked(readNote).mockResolvedValue(PENDING_DAY);
+      vi.mocked(finishAllPendingJournalEntries).mockResolvedValueOnce({
+        kind: "updated",
+        markdown: "---\ndate: 2026-12-03\n---\n# Partly enriched\n\nPartly body.\n",
+        reason: "OmniRoute network error — no connection",
+      });
+      const { navigation } = renderScreen(JOURNAL_ENTRY);
+      await screen.findByText(/Hello body text\./);
+      openActionsSheet(navigation);
+      fireEvent.click(await screen.findByText("Finish enrichment"));
+
+      expect(await screen.findByText(/no connection/)).toBeTruthy();
+      await waitFor(() => expect(upsertNoteInIndex).toHaveBeenCalled());
+    });
+
+    it("on failure shows the reason and leaves the index alone", async () => {
+      vi.mocked(readNote).mockResolvedValue(PENDING_DAY);
+      vi.mocked(finishAllPendingJournalEntries).mockResolvedValueOnce({
+        kind: "failed",
+        reason: "bad api key",
+      });
+      const { navigation } = renderScreen(JOURNAL_ENTRY);
+      await screen.findByText(/Hello body text\./);
+      openActionsSheet(navigation);
+      fireEvent.click(await screen.findByText("Finish enrichment"));
+
+      await screen.findByText(/bad api key/);
+      expect(upsertNoteInIndex).not.toHaveBeenCalled();
+    });
   });
 
   it("does not offer Re-enrich for a mode with no text enrichment path", async () => {

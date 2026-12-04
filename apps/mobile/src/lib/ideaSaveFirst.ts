@@ -82,7 +82,7 @@ export const DRIVE_INBOX_RECEIPT_FIELD = "carnet_drive_inbox_receipt";
  * to be globally unique or unguessable. Time alone would not do — two writes
  * inside the same millisecond are exactly the Edit-then-resubmit case.
  */
-function newRevToken(): string {
+export function newRevToken(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
