@@ -28,11 +28,11 @@ export const SAVE_FIRST_CONFLICT_NOTICE =
 /** Build the info line shown when a transient failure was successfully
  * queued, naming the active provider. */
 export function saveFirstQueuedNotice(providerLabel: string): string {
-  return `Saved as a raw note — enrichment queued and will finish when ${providerLabel} is reachable.`;
+  return `Saved. Enriching is optional — it will run on its own when ${providerLabel} is reachable, or tap Enrich.`;
 }
 /** Fallback info line when even the offline enqueue failed. */
 export const SAVE_FIRST_QUEUE_FAILED_NOTICE =
-  "Saved as a raw note — enrichment will retry next time you open carnet.";
+  "Saved. Enriching is optional — it will retry next time you open Carnet, or tap Enrich.";
 
 /**
  * What the screen should do with a save-first enrichment outcome.

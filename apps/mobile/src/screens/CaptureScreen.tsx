@@ -39,11 +39,8 @@ import {
 } from "../lib/ideaSaveFirst";
 import { buildSaveFirstRetryPayload, isSaveFirstTextMode, usesSaveFirst } from "../lib/saveFirstRouting";
 import { classifyCaptureError } from "../lib/captureErrorDecision";
-import { planSaveFirstOutcome, saveFirstQueuedNotice, SAVE_FIRST_QUEUE_FAILED_NOTICE } from "../lib/saveFirstOutcome";
-import { saveRawPersonOffline } from "../lib/personOfflineSave";
-import { buildJournalRetryPayload, saveRawJournalOffline, toSaveFirstOutcome } from "../lib/journalOfflineSave";
-import { editRawJournalEntry, finishJournalEntry } from "../lib/journalRawEntry";
-import { buildPersonRetryPayload, enrichRawPersonInPlace, type RawPersonInput } from "../lib/personSaveFirst";
+import { planSaveFirstOutcome } from "../lib/saveFirstOutcome";
+import { useRawEntryFlows } from "../lib/useRawEntryFlows";
 import { resolveActiveProvider, UNKNOWN_PROVIDER_LABEL } from "../lib/llmProviders";
 import { persistAttachments as persistAttachmentsToVault } from "../lib/attachmentPersistence";
 import { mergeAttachmentRefs } from "../lib/captureAttachmentMerge";
@@ -95,20 +92,6 @@ interface PendingPerson {
   lastName: string;
   markdown: string;
   model: string;
-}
-
-/** A raw Journal entry saved offline: which day file it is in, which entry, and
- * the form values to put back on Edit. `text` is the combined words that were
- * written into the file. */
-interface SavedJournalEntry {
-  date: string;
-  id: string;
-  text: string;
-  transcript: string;
-  notes: string;
-  tags: string[];
-  location: string | null;
-  places: Place[];
 }
 
 export default function CaptureScreen({ route, navigation }: Props) {
@@ -174,30 +157,13 @@ export default function CaptureScreen({ route, navigation }: Props) {
   const [degradedReason, setDegradedReason] = useState<string | null>(null);
   const [enrichNotice, setEnrichNotice] = useState<string | null>(null);
   // True while the saved raw note is still waiting for enrichment (queued after
-  // a transient failure, offline). Drives the saved screen's Enrich now button —
+  // a transient failure, offline). Drives the saved screen's Enrich button —
   // `degradedReason` alone only covers a PERMANENT failure.
   const [enrichPending, setEnrichPending] = useState(false);
   // The captured Idea inputs, stashed so the saved-screen Re-enrich can re-run
   // enrichment against the same text/tags/location/attachments after the input
   // fields were cleared.
   const saveFirstCtxRef = useRef<RawCaptureInput | null>(null);
-  // The raw Person note saved offline (see savePersonOffline) — what the saved
-  // screen's Enrich now / Edit act on, as saveFirstCtxRef is for Idea/Note.
-  const savedPersonRef = useRef<{
-    person: RawPersonInput;
-    rawMarkdown: string;
-  } | null>(null);
-  // The raw Journal entry saved offline (see saveJournalOffline).
-  const savedJournalRef = useRef<SavedJournalEntry | null>(null);
-  // The raw writes of the attempt in flight, published BEFORE they are awaited
-  // (the same rule rawWriteRef follows) so an Edit tapped mid-write can await
-  // them and learn which note/entry to resume — otherwise the next Send would
-  // write a second copy.
-  const journalWriteRef = useRef<Promise<{ date: string; id: string }> | null>(null);
-  const personWriteRef = useRef<Promise<{ filepath: string }> | null>(null);
-  // Set by Edit on a saved raw entry: the next Send rewrites THAT entry's words
-  // in the day file and enriches it in place, rather than appending a new one.
-  const [editingJournal, setEditingJournal] = useState<{ date: string; id: string } | null>(null);
   // Captured once when an attempt begins. Preview confirmation, a save-first
   // retry, and offline fallback all reuse this rather than rereading Settings
   // after enrichment has yielded to the event loop.
@@ -438,57 +404,6 @@ export default function CaptureScreen({ route, navigation }: Props) {
     setPlaces([]);
   };
 
-  /** Build an offline-or-error handler. Permanent errors (4xx) surface to
-   * the user with the actual message; transient errors (network / 5xx)
-   * enqueue silently with a "queued for sync" notice. */
-  const handleCaptureError = async (
-    e: unknown,
-    enqueueFn: () => Promise<void>,
-    /** Re-checked after EVERY await below. This runs while the Edit button is
-     * still on screen, and its input-clearing block would otherwise wipe the
-     * draft the user just restored — leaving the un-edited capture queued. */
-    superseded: () => boolean,
-  ): Promise<void> => {
-    // A blank OmniRoute URL is a config problem (not an offline blip) and a 4xx
-    // is permanent — both surface the message and keep the text for a resend.
-    // Only transient (network / 5xx) errors fall through to the offline queue.
-    const decision = classifyCaptureError(e, providerLabel);
-    if (decision.kind !== "transient") {
-      setError(decision.message);
-      setPhase("input");
-      return;
-    }
-    // Wrap the queue write so a failure here can never strand the user on the
-    // "submitting" spinner — the finally always returns to the input phase.
-    try {
-      // Known limitation: a queue entry is durable the moment this resolves, so
-      // an Edit tapped during the write cannot retract it — the original
-      // capture may still drain later as a duplicate. Out of scope here.
-      await enqueueFn();
-      if (superseded()) return;
-      const depth = await getQueueDepth();
-      if (superseded()) return;
-      setQueueDepth(depth);
-      setError("Offline — capture queued.");
-      // The capture is safely persisted in the queue — clear the inputs so the
-      // next capture starts fresh. Permanent (4xx) errors above intentionally
-      // keep the text so the user can fix the problem and resend.
-      setText("");
-      setTranscript("");
-      setOcrText("");
-      clearStagedAttachmentsAndMeta();
-      void clearDraft(mode, attemptVaultContextRef.current?.profileId ?? draftProfileId).catch(() => undefined);
-    } catch (qe: unknown) {
-      if (superseded()) return;
-      const qmsg = qe instanceof Error ? qe.message : String(qe);
-      setError(`Couldn't reach ${providerLabel}, and queuing offline failed: ${qmsg}`);
-    } finally {
-      // The `return`s above skip this by design: a superseded attempt must not
-      // pull the user out of the draft they went back to editing.
-      if (!superseded()) setPhase("input");
-    }
-  };
-
   /** Map a save-first enrichment outcome onto the UI: success closes the
    * screen; conflict/queued surface an info banner; permanent failure surfaces
    * the degraded banner + Re-enrich. The raw note is already on disk in every
@@ -557,13 +472,31 @@ export default function CaptureScreen({ route, navigation }: Props) {
     setPhase("saved");
   };
 
+  // The offline Person / Journal flows — see lib/useRawEntryFlows.ts.
+  const {
+    editingJournal,
+    setEditingJournal,
+    savePersonOffline,
+    resubmitPersonEdit,
+    saveJournalOffline,
+    resubmitJournalEdit,
+    reEnrichSavedRaw,
+    resumeRawEntryOnEdit,
+    resetRawWrites,
+  } = useRawEntryFlows({
+    mode, text, setText, ocrText, setOcrText, transcript, setTranscript, tags, setTags,
+    location, setLocation, places, setPlaces, setPhase, setError, setDegradedReason,
+    setEnrichNotice, setEnrichPending, setSavedFilepath, setQueueDepth, savedFilepath,
+    editingFilepath, setEditingFilepath, providerLabel, draftProfileId, submitGenerationRef,
+    attemptVaultContextRef, recordCaptureRef, rawCreatedAtRef, persistAttachments,
+    clearStagedAttachmentsAndMeta, clearStagedMeta, finishSaveFirst,
+  });
+
   /** Re-run enrichment on the already-saved raw note from the saved screen.
    * Re-reads the mtime as a fresh guard baseline (the note may have synced). */
   const reEnrichSaved = async (): Promise<void> => {
-    const savedPerson = savedPersonRef.current;
-    if (savedPerson && savedFilepath) return reEnrichSavedPerson(savedPerson, savedFilepath);
-    const savedJournal = savedJournalRef.current;
-    if (savedJournal && savedFilepath) return reEnrichSavedJournal(savedJournal, savedFilepath);
+    const rawFlow = reEnrichSavedRaw();
+    if (rawFlow) return rawFlow;
     const ctx = saveFirstCtxRef.current;
     if (!ctx || !savedFilepath) return;
     setError(null);
@@ -598,251 +531,6 @@ export default function CaptureScreen({ route, navigation }: Props) {
     });
     if (superseded()) return;
     await finishSaveFirst(outcome, ctx, savedFilepath, baseline, baselineContent, superseded);
-  };
-
-  /** Enrich now, for a raw Person note saved offline. Same shape as the Idea
-   * path above: baseline first, then the bytes at that baseline, then a guarded
-   * in-place write — a transient failure re-queues, a permanent one degrades. */
-  const reEnrichSavedPerson = async (
-    saved: { person: RawPersonInput; rawMarkdown: string },
-    filepath: string,
-  ): Promise<void> => {
-    setError(null);
-    setDegradedReason(null);
-    setEnrichNotice(null);
-    setEnrichPending(false);
-    const myGeneration = ++submitGenerationRef.current;
-    const superseded = (): boolean => submitGenerationRef.current !== myGeneration;
-    setPhase("submitting");
-    const baseline = await getModificationTime(filepath);
-    const baselineContent = await readNote(filepath).catch(() => null);
-    if (superseded()) return;
-    const outcome = await enrichRawPersonInPlace({
-      filepath,
-      expectedMtime: baseline,
-      expectedContent: baselineContent,
-      rawMarkdown: baselineContent ?? saved.rawMarkdown,
-      person: saved.person,
-      vaultContext: attemptVaultContextRef.current ?? undefined,
-    });
-    if (superseded()) return;
-    await finishSaveFirst(
-      outcome,
-      null,
-      filepath,
-      baseline,
-      baselineContent,
-      superseded,
-      buildPersonRetryPayload(saved.person, {
-        filepath,
-        baselineMtime: baseline,
-        baselineContent,
-        vaultContext: attemptVaultContextRef.current ?? undefined,
-      }),
-    );
-  };
-
-  /** Enrich one raw Journal entry in the day file and present the outcome. The
-   * model call is not under any lock; the result is applied to the file as it
-   * is NOW (see journalRawEntry.ts), so entries appended meanwhile survive. */
-  const finishJournalSaved = async (
-    saved: SavedJournalEntry,
-    filepath: string,
-    superseded: () => boolean,
-  ): Promise<void> => {
-    const vaultContext = attemptVaultContextRef.current ?? undefined;
-    const outcome = await finishJournalEntry(
-      // An abandoned enrichment (Edit tapped) must not land on words the user
-      // is rewriting.
-      { date: saved.date, id: saved.id, shouldApply: () => !superseded() },
-      vaultContext,
-    );
-    if (superseded()) return;
-    await finishSaveFirst(
-      toSaveFirstOutcome(outcome),
-      null,
-      filepath,
-      null,
-      null,
-      superseded,
-      buildJournalRetryPayload({ date: saved.date, text: saved.text }, saved.id, vaultContext),
-    );
-  };
-
-  /** Enrich now, for a raw Journal entry saved offline. */
-  const reEnrichSavedJournal = async (saved: SavedJournalEntry, filepath: string): Promise<void> => {
-    setError(null);
-    setDegradedReason(null);
-    setEnrichNotice(null);
-    setEnrichPending(false);
-    const myGeneration = ++submitGenerationRef.current;
-    const superseded = (): boolean => submitGenerationRef.current !== myGeneration;
-    setPhase("submitting");
-    await finishJournalSaved(saved, filepath, superseded);
-  };
-
-  /** A Journal capture whose enrichment failed transiently: put the words into
-   * today's day file as a raw, pending entry rather than the opaque queue. */
-  const saveJournalOffline = async (combined: string, superseded: () => boolean): Promise<void> => {
-    try {
-      // Binaries first (local + offline-safe): the entry embeds their rel-paths.
-      const refs = await persistAttachments();
-      if (superseded()) return;
-      const write = saveRawJournalOffline({
-        entry: { date: todayLocal(), text: combined, refs, tags, location, places },
-        vaultContext: attemptVaultContextRef.current ?? undefined,
-        priorHistoryWrite: recordCaptureRef.current,
-      });
-      journalWriteRef.current = write.then((w) => ({ date: w.date, id: w.id }));
-      const saved = await write;
-      recordCaptureRef.current = saved.historyWrite;
-      if (superseded()) return;
-      savedJournalRef.current = {
-        date: saved.date,
-        id: saved.id,
-        text: combined,
-        transcript,
-        notes: text,
-        tags,
-        location,
-        places,
-      };
-      setSavedFilepath(saved.filepath);
-      // The capture is safely in the vault — clear the form so a back-out leaves
-      // nothing staged and the next capture starts fresh.
-      setTranscript("");
-      setText("");
-      clearStagedAttachmentsAndMeta();
-      void clearDraft(mode, attemptVaultContextRef.current?.profileId ?? draftProfileId).catch(() => undefined);
-      setQueueDepth(await getQueueDepth());
-      setEnrichPending(true);
-      setEnrichNotice(saved.queued ? saveFirstQueuedNotice(providerLabel) : SAVE_FIRST_QUEUE_FAILED_NOTICE);
-      setPhase("saved");
-    } catch (e: unknown) {
-      if (superseded()) return;
-      // The write itself failed (disk/permission): nothing was saved, so keep
-      // the form and say so.
-      setError(e instanceof Error ? e.message : String(e));
-      setPhase("input");
-    }
-  };
-
-  /** Send after Edit on a saved raw entry: rewrite its words in the day file,
-   * then enrich it in place. Returns false when the entry is no longer in the
-   * file (deleted or reworked in Obsidian) — the caller then treats the form as
-   * a brand-new capture. */
-  const resubmitJournalEdit = async (
-    editing: { date: string; id: string },
-    combined: string,
-    superseded: () => boolean,
-  ): Promise<boolean> => {
-    const vaultContext = attemptVaultContextRef.current ?? undefined;
-    const edited = await editRawJournalEntry(
-      { ...editing, text: combined, tags, location },
-      vaultContext,
-    );
-    if (superseded()) return true;
-    if (!edited) return false;
-    const saved: SavedJournalEntry = {
-      ...editing,
-      text: combined,
-      transcript,
-      notes: text,
-      tags,
-      location,
-      places,
-    };
-    savedJournalRef.current = saved;
-    setEditingJournal(null);
-    setSavedFilepath(edited.filepath);
-    setTranscript("");
-    setText("");
-    clearStagedAttachmentsAndMeta();
-    void clearDraft(mode, attemptVaultContextRef.current?.profileId ?? draftProfileId).catch(() => undefined);
-    void upsertNoteInIndex(edited.filepath, edited.markdown, vaultContext?.profileId).catch(() => undefined);
-    await finishJournalSaved(saved, edited.filepath, superseded);
-    return true;
-  };
-
-  /** Write (or, after Edit, rewrite) the raw Person note and queue its retry.
-   * The write is published on personWriteRef before it is awaited. */
-  const writeRawPersonNote = async (): Promise<{
-    person: RawPersonInput;
-    saved: Awaited<ReturnType<typeof saveRawPersonOffline>>;
-  }> => {
-    const person: RawPersonInput = {
-      ocrResult: ocrText.trim(),
-      context: text.trim(),
-      tags,
-      location: location ?? undefined,
-    };
-    const resuming = editingFilepath;
-    // Pinned across an Edit — the capture moment did not change.
-    const createdAt = (resuming && rawCreatedAtRef.current) || new Date();
-    rawCreatedAtRef.current = createdAt;
-    const write = saveRawPersonOffline({
-      person,
-      resumeFilepath: resuming,
-      createdAt,
-      vaultContext: attemptVaultContextRef.current ?? undefined,
-      priorHistoryWrite: recordCaptureRef.current,
-    });
-    personWriteRef.current = write.then((w) => ({ filepath: w.filepath }));
-    const saved = await write;
-    recordCaptureRef.current = saved.historyWrite;
-    return { person, saved };
-  };
-
-  /** The raw note is safely on disk: clear the form so a back-out leaves nothing
-   * staged, and remember what Enrich now / Edit act on. */
-  const settlePersonSaved = (
-    person: RawPersonInput,
-    saved: { filepath: string; markdown: string },
-  ): void => {
-    setEditingFilepath(null);
-    setSavedFilepath(saved.filepath);
-    savedPersonRef.current = { person, rawMarkdown: saved.markdown };
-    setText("");
-    setOcrText("");
-    clearStagedMeta();
-    void clearDraft(mode, attemptVaultContextRef.current?.profileId ?? draftProfileId).catch(() => undefined);
-  };
-
-  /** A Person capture whose enrichment failed transiently: keep what the user
-   * entered as a raw note in People/ (visible, editable, finishable) instead of
-   * parking it in the opaque queue. */
-  const savePersonOffline = async (superseded: () => boolean): Promise<void> => {
-    try {
-      const { person, saved } = await writeRawPersonNote();
-      if (superseded()) return;
-      settlePersonSaved(person, saved);
-      setQueueDepth(await getQueueDepth());
-      setEnrichPending(true);
-      setEnrichNotice(saved.queued ? saveFirstQueuedNotice(providerLabel) : SAVE_FIRST_QUEUE_FAILED_NOTICE);
-      setPhase("saved");
-    } catch (e: unknown) {
-      if (superseded()) return;
-      // The raw write itself failed (disk/permission): nothing was saved, so
-      // keep the form and say so.
-      setError(e instanceof Error ? e.message : String(e));
-      setPhase("input");
-    }
-  };
-
-  /** Send after Edit on a saved raw Person note: rewrite THAT note, then enrich
-   * it in place — online it completes, offline it stays pending. Never the
-   * preview-and-confirm path, which would write a second note beside it. */
-  const resubmitPersonEdit = async (superseded: () => boolean): Promise<void> => {
-    try {
-      const { person, saved } = await writeRawPersonNote();
-      if (superseded()) return;
-      settlePersonSaved(person, saved);
-      await reEnrichSavedPerson({ person, rawMarkdown: saved.markdown }, saved.filepath);
-    } catch (e: unknown) {
-      if (superseded()) return;
-      setError(e instanceof Error ? e.message : String(e));
-      setPhase("input");
-    }
   };
 
   /** Escape hatch offered during "submitting": go back to an editable draft
@@ -920,118 +608,7 @@ export default function CaptureScreen({ route, navigation }: Props) {
         }
       }
     }
-    // Journal and Person write nothing BEFORE enrichment, so their form is still
-    // in state — there is nothing to restore. But once enrichment has failed
-    // offline they write a raw entry/note, and there are two ways to be here with
-    // a raw one already on disk:
-    //  - Edit landed MID-write: the form is intact, but the next Send must resume
-    //    the entry being written (journalWriteRef/personWriteRef), or it writes a
-    //    second copy.
-    //  - Edit landed during Enrich now, or an Edit-then-Send: the saved flow has
-    //    already CLEARED the form, so it is put back from what was saved — as
-    //    editSaved does — and pointed at that same entry/note.
-    // The form-is-empty test is what tells the two apart: a mid-write form holds
-    // the user's words, and restoring over it would replace them with older ones.
-    if (mode === "journal") {
-      let target: { date: string; id: string } | null = null;
-      if (journalWriteRef.current) {
-        try {
-          target = await journalWriteRef.current;
-        } catch {
-          // The write failed: nothing is on disk, so the resubmit starts afresh.
-        }
-      }
-      const saved = savedJournalRef.current;
-      if (saved && !transcript.trim() && !text.trim()) {
-        setTranscript(saved.transcript);
-        setText(saved.notes);
-        setTags(saved.tags);
-        setLocation(saved.location);
-        setPlaces(saved.places);
-        target = target ?? { date: saved.date, id: saved.id };
-      }
-      if (target) setEditingJournal(target);
-    }
-    if (mode === "person") {
-      let path: string | null = null;
-      if (personWriteRef.current) {
-        try {
-          path = (await personWriteRef.current).filepath;
-        } catch {
-          // As above.
-        }
-      }
-      const saved = savedPersonRef.current;
-      if (saved && !text.trim() && !ocrText.trim()) {
-        setText(saved.person.context);
-        setOcrText(saved.person.ocrResult);
-        setTags(saved.person.tags);
-        setLocation(saved.person.location ?? null);
-        path = path ?? savedFilepath;
-      }
-      if (path) setEditingFilepath(path);
-    }
-    setPhase("input");
-  };
-
-  /** Edit the raw note from the saved screen — what a user who captured offline
-   * needs when they spot a typo before enrichment has run. Restores the draft
-   * and points the resubmit at the note already on disk, so Send rewrites THAT
-   * note (and re-enriches it) instead of writing a second one. Any queued retry
-   * for the old text is harmless: it carries the raw note's baseline, so the
-   * conflict guard skips it once the note has changed. */
-  const editSaved = (): void => {
-    const savedPerson = savedPersonRef.current;
-    if (savedPerson && savedFilepath) {
-      submitGenerationRef.current += 1;
-      setError(null);
-      setDegradedReason(null);
-      setEnrichNotice(null);
-      setEnrichPending(false);
-      setText(savedPerson.person.context);
-      setOcrText(savedPerson.person.ocrResult);
-      setTags(savedPerson.person.tags);
-      setLocation(savedPerson.person.location ?? null);
-      setEditingFilepath(savedFilepath);
-      setPhase("input");
-      return;
-    }
-    const savedJournal = savedJournalRef.current;
-    if (savedJournal && savedFilepath) {
-      submitGenerationRef.current += 1;
-      setError(null);
-      setDegradedReason(null);
-      setEnrichNotice(null);
-      setEnrichPending(false);
-      setTranscript(savedJournal.transcript);
-      setText(savedJournal.notes);
-      setTags(savedJournal.tags);
-      setLocation(savedJournal.location);
-      setPlaces(savedJournal.places);
-      setEditingJournal({ date: savedJournal.date, id: savedJournal.id });
-      setPhase("input");
-      return;
-    }
-    const ctx = saveFirstCtxRef.current;
-    if (!ctx || !savedFilepath) return;
-    // Invalidates anything still in flight for the attempt being abandoned.
-    submitGenerationRef.current += 1;
-    setError(null);
-    setDegradedReason(null);
-    setEnrichNotice(null);
-    setEnrichPending(false);
-    setText(ctx.text);
-    setTags(ctx.tags);
-    setLocation(ctx.location ?? null);
-    // Carry the note's already-written attachments across, exactly as Edit
-    // during enrichment does — see preservedAttachmentsRef.
-    const attachments = ctx.attachments;
-    if (attachments && attachments.length > 0) {
-      preservedAttachmentsRef.current = attachments;
-      setSavedAttachments(attachments.map((a) => ({ filename: a.filename, kind: a.kind })));
-    }
-    submittedDraftRef.current = ctx;
-    setEditingFilepath(savedFilepath);
+    await resumeRawEntryOnEdit();
     setPhase("input");
   };
 
@@ -1048,8 +625,7 @@ export default function CaptureScreen({ route, navigation }: Props) {
     submittedDraftRef.current = null;
     rawWriteRef.current = null;
     rawWriteIsRealRef.current = false;
-    journalWriteRef.current = null;
-    personWriteRef.current = null;
+    resetRawWrites();
     setPhase("submitting");
     setError(null);
     setDegradedReason(null);
@@ -1066,6 +642,10 @@ export default function CaptureScreen({ route, navigation }: Props) {
     }
 
     if (isSaveFirstTextMode(mode)) {
+      // Set when the blocking preview's enrichment failed OFFLINE: the capture
+      // then continues down the save-first path below, which writes the raw note
+      // instead of parking the text in the opaque queue.
+      let offlineFromPreview: string | null = null;
       // Blocking-preview (opt-in, Idea only — a Note is always save-first):
       if (!usesSaveFirst(previewBeforeSave, mode)) {
         try {
@@ -1079,23 +659,18 @@ export default function CaptureScreen({ route, navigation }: Props) {
           setOmniModel(result.model);
           setResponse(buildCapturePreviewResponse(result.markdown));
           setPhase("preview");
+          return;
         } catch (e: unknown) {
           if (superseded()) return;
-          await handleCaptureError(e, async () => {
-            // Write the binaries to disk first (local + offline-safe), then
-            // queue only their rel-paths — never base64.
-            const refs = await persistAttachments();
-            await enqueue({
-              mode: "idea",
-              text: text.trim(),
-              attachments: refs,
-              tags,
-              location: location ?? undefined,
-              vaultContext: attemptVaultContextRef.current ?? undefined,
-            });
-          }, superseded);
+          const decision = classifyCaptureError(e, providerLabel);
+          if (decision.kind !== "transient") {
+            // Not configured / a 4xx: surface the message and keep the text.
+            setError(decision.message);
+            setPhase("input");
+            return;
+          }
+          offlineFromPreview = e instanceof Error ? e.message : String(e);
         }
-        return;
       }
 
       // Save-first (default): write the raw note NOW, then enrich it in place.
@@ -1190,19 +765,25 @@ export default function CaptureScreen({ route, navigation }: Props) {
         clearStagedAttachmentsAndMeta();
         setText("");
         void clearDraft(mode, attemptVaultContextRef.current?.profileId ?? draftProfileId).catch(() => undefined);
-        const outcome = await enrichIdeaInPlace({
-          filepath,
-          expectedMtime: mtime,
-          // On SAF `mtime` is null, so the bytes just written are the baseline
-          // the guard compares against — including after an Edit rewrote them.
-          expectedContent: rawMarkdown,
-          mode: ctx.mode,
-          text: ctx.text,
-          tags: ctx.tags,
-          location: ctx.location,
-          attachments: ctx.attachments,
-          vaultContext: attemptVaultContextRef.current ?? undefined,
-        });
+        // The preview already learned the provider is unreachable, so don't make
+        // the user wait for a second doomed attempt: go straight to the queued
+        // state with the raw note saved and an optional Enrich on offer.
+        const outcome: EnrichIdeaOutcome =
+          offlineFromPreview !== null
+            ? { kind: "failed", transient: true, reason: offlineFromPreview }
+            : await enrichIdeaInPlace({
+                filepath,
+                expectedMtime: mtime,
+                // On SAF `mtime` is null, so the bytes just written are the baseline
+                // the guard compares against — including after an Edit rewrote them.
+                expectedContent: rawMarkdown,
+                mode: ctx.mode,
+                text: ctx.text,
+                tags: ctx.tags,
+                location: ctx.location,
+                attachments: ctx.attachments,
+                vaultContext: attemptVaultContextRef.current ?? undefined,
+              });
         if (superseded()) return;
         await finishSaveFirst(outcome, ctx, filepath, mtime, rawMarkdown, superseded);
       } catch (e: unknown) {
@@ -1511,9 +1092,7 @@ export default function CaptureScreen({ route, navigation }: Props) {
           enrichNotice={enrichNotice}
           savedFilepath={savedFilepath}
           canEnrich={Boolean(degradedReason) || enrichPending}
-          canEdit={Boolean(saveFirstCtxRef.current || savedPersonRef.current || savedJournalRef.current)}
           onReEnrich={reEnrichSaved}
-          onEdit={editSaved}
           onDone={() => navigation.goBack()}
         />
       )}

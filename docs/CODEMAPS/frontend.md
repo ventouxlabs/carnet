@@ -34,7 +34,9 @@ screen loads the cached note index and refreshes through `lib/vaultRefreshCoordi
 Business logic lives in extracted `lib/*.ts` modules (ideaSaveFirst, saveFirstOutcome,
 captureErrorDecision, attachmentPersistence, promoteIdeaOnDisk, noteReprocess,
 enhanceProse, wysiwygSave, vaultImageInsert, settingsForm, modelBrowser, shareHelpers,
-retrospective, askExplainer, checklist…)
+retrospective, askExplainer, checklist, the offline-capture set — enrichmentPreflight,
+journalPending/journalRawEntry/journalOfflineSave, personSaveFirst/personOfflineSave — and
+the `useRawEntryFlows` hook that wires the Person/Journal raw-entry flows into CaptureScreen…)
 — screens are mostly UI. Prefer extending those modules over adding inline screen logic.
 
 `AskScreen` is the clearest current example of that split: ordering, budget packing,

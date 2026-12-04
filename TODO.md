@@ -125,12 +125,15 @@ acceptance gates have evidence.
 - [ ] **Offline-first capture** — capture no longer waits on, or fails without, a
   connection. A fast reachability pre-flight (`enrichmentPreflight.ts`) ends the wait in
   seconds; Idea/Note/Person save a raw note first, Journal appends the raw entry to the day
-  file between `carnet:pending` markers; each offers **Enrich now** and **Edit**; Share says
+  file between `carnet:pending` markers; each offers one optional **Enrich** button; Share says
   "offline" instead of "failed". Plan: `.claude/PRPs/plans/offline-first-capture.plan.md`
   (design, known limits). Automated coverage is in `verify:capture-flow`; device acceptance
-  is the "Offline capture" checklist in `docs/smoke-test.md`. Still open: Idea with
-  "Preview before saving" on queues offline, and a journal day with pending entries has no
-  index badge.
+  is the "Offline capture" checklist in `docs/smoke-test.md`. Idea with "Preview before
+  saving" on also saves a raw note offline, and a journal day with pending entries is badged
+  on Home/Search. The saved screen offers one optional **Enrich** button (no Edit — open the
+  note to edit it). Still open: device evidence for the fast-fail probe against a REMOTE
+  gateway (everything on the phone so far used the local provider), and `CaptureScreen.tsx`
+  is still over the 800-line norm — see the plan's known limits.
 - [ ] **Long retrospective citation labels** (PR #219) — `citationLabel` in
   `lib/retrospective.ts` caps inline labels at 56 characters and removes terminal
   punctuation while preserving the full title/URI and unabbreviated Sources list.

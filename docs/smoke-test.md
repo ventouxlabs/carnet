@@ -266,7 +266,8 @@ Capture must **never** wait on, or fail because of, a missing connection: the wo
 first, and enriched when a provider is reachable.
 
 - [ ] Airplane mode on. Capture an **Idea** → **Send**. Within a few seconds the raw note is in
-      `Ideas/` and the saved screen shows **Enrich now** and **Edit** (not just a banner).
+      `Ideas/` and the saved screen offers one optional **Enrich** button (no **Edit**, and nothing
+      asks you to wait — enriching is not required; open the note to edit it).
 - [ ] With the remote gateway as the active provider (not local Relais), the same capture still
       saves in seconds — the pre-flight probe, not the 20 s request timeout, ends the wait.
 - [ ] **Journal** → **Send** offline. Today's `Journal/YYYY-MM-DD.md` now contains the words
@@ -274,16 +275,20 @@ first, and enriched when a provider is reachable.
       Obsidian's reading view). Syncthing carries it like any note.
 - [ ] A second offline Journal entry the same day appends after a `## HH:MM` heading; the first
       entry is untouched.
-- [ ] **Edit** on the saved screen → fix a typo → **Send**: the SAME entry is rewritten (no second
+- [ ] Tap **Enrich**, then **Edit** while it is running → fix a typo → **Send**: the SAME entry is rewritten (no second
       entry), and it is enriched in place when the network is back.
-- [ ] Network back → open Capture (or **Enrich now**): each pending entry is replaced by its
+- [ ] Network back → open Capture (or tap **Enrich**): each pending entry is replaced by its
       enriched version; no marker comments remain; entries around it are unchanged.
-- [ ] Delete a pending entry's block in Obsidian, then **Enrich now** → the file is left exactly
+- [ ] Delete a pending entry's block in Obsidian, then **Enrich** → the file is left exactly
       as you edited it ("your version was kept"), no error loop.
 - [ ] Open a journal day that still has a pending entry → **⋮ → Finish enrichment** enriches the
       pending entries one by one.
 - [ ] **Person** offline → a raw note appears in `People/` (named from the first line of the card
-      text); **Enrich now** / **Edit** work, and the enriched note no longer says `pending-enrich`.
+      text); **Enrich** works, and the enriched note no longer says `pending-enrich`.
+- [ ] With **Settings → Preview ideas before saving** ON, an **Idea** offline is saved as a raw
+      note in `Ideas/` (not queued invisibly) with the optional **Enrich** button.
+- [ ] A journal day holding a pending entry shows the **pending** badge on Home and in Search;
+      it disappears once the last pending entry is enriched.
 - [ ] **Share** a link offline → saved at once; the banner says "you appear to be offline" (not
       "AI enrichment failed"), with **Re-enrich**.
 
