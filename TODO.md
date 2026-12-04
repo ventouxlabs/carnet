@@ -122,6 +122,15 @@ Implementation below is merged; unchecked entries track physical/platform accept
 not missing implementation. The remaining-roadmap plan stays `in-progress` until those
 acceptance gates have evidence.
 
+- [ ] **Offline-first capture** — capture no longer waits on, or fails without, a
+  connection. A fast reachability pre-flight (`enrichmentPreflight.ts`) ends the wait in
+  seconds; Idea/Note/Person save a raw note first, Journal appends the raw entry to the day
+  file between `carnet:pending` markers; each offers **Enrich now** and **Edit**; Share says
+  "offline" instead of "failed". Plan: `.claude/PRPs/plans/offline-first-capture.plan.md`
+  (design, known limits). Automated coverage is in `verify:capture-flow`; device acceptance
+  is the "Offline capture" checklist in `docs/smoke-test.md`. Still open: Idea with
+  "Preview before saving" on queues offline, and a journal day with pending entries has no
+  index badge.
 - [ ] **Long retrospective citation labels** (PR #219) — `citationLabel` in
   `lib/retrospective.ts` caps inline labels at 56 characters and removes terminal
   punctuation while preserving the full title/URI and unabbreviated Sources list.

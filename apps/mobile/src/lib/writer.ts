@@ -318,6 +318,42 @@ export async function appendJournal(
 }
 
 /**
+ * Read-transform-write one Journal day file, under the SAME locks appendJournal
+ * takes (file key, then `dir:` inside it — the order the writeUniqueFile
+ * comment requires). That is the point of this function: enrichment of a
+ * pending entry runs a long model call, and an unlocked read-modify-write
+ * afterwards could overwrite an entry appended while it was running.
+ *
+ * `transform` receives the file's content AS IT IS AT WRITE TIME — not a
+ * snapshot taken before the model call — and returns the new content, or null
+ * to leave the file alone (the entry it was meant to change is gone). The write
+ * is skipped when the content did not change.
+ *
+ * Returns null when the day file (or the Journal folder) does not exist or
+ * `transform` declined; never creates anything.
+ */
+export async function updateJournalDayFile(
+  date: string,
+  transform: (current: string) => string | null,
+  rootOverride?: Root,
+): Promise<{ filepath: string; markdown: string } | null> {
+  const root = rootOverride ?? await resolveRoot();
+  const journalUri = await root.fs.findSubdir(root.uri, "Journal");
+  if (!journalUri) return null;
+  const filename = `${date}.md`;
+  const lockKey = `${journalUri}/${filename}`;
+  return serialize(lockKey, () => serialize(`dir:${journalUri}`, async () => {
+    const existingUri = await root.fs.findChild(journalUri, filename);
+    if (!existingUri) return null;
+    const current = await readByUri(existingUri);
+    const next = transform(current);
+    if (next === null) return null;
+    if (next !== current) await writeByUri(existingUri, next);
+    return { filepath: existingUri, markdown: next };
+  }));
+}
+
+/**
  * Write a person (contact) note. Filename derived from the `name:` frontmatter
  * field or the H1 title.
  *

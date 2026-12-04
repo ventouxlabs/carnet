@@ -27,6 +27,7 @@ import {
   isNotConfiguredError,
   isPermanentError,
 } from "./dispatcher";
+import { HttpError } from "./httpClient";
 import { UNKNOWN_PROVIDER_LABEL } from "./llmProviders";
 
 /** Build the copy shown when the active provider's URL is unset — a config
@@ -68,6 +69,26 @@ export function classifyCaptureError(
     return { kind: "permanent", message: e instanceof Error ? e.message : String(e) };
   }
   return { kind: "transient" };
+}
+
+/** True ONLY for a lost connection (or a timed-out request): the transient
+ * failures that surface as a status-0 error. A 5xx, a malformed reply or any
+ * other exception is also retryable but is NOT "you are offline" — telling the
+ * user so would hide the real reason and send them to wait for a network that is
+ * not the problem. Lets a surface that has no queue (Share) word the banner
+ * accurately. */
+export function isOfflineCaptureError(e: unknown): boolean {
+  return (
+    classifyCaptureError(e).kind === "transient" && e instanceof HttpError && e.status === 0
+  );
+}
+
+/** Banner copy for a share saved without enrichment. Offline is not an error —
+ * the share is safe — so it says what happened and what to do next. */
+export function shareDegradedNotice(offline: boolean, reason: string): string {
+  return offline
+    ? "Saved without AI enrichment — you appear to be offline. Tap Re-enrich once you're back online."
+    : `AI enrichment failed — saved as a stub note. ${reason}`;
 }
 
 /**

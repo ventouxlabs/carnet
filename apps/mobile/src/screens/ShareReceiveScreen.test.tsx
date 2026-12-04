@@ -62,6 +62,10 @@ vi.mock("../lib/dispatcher", () => ({
   enrichSharedImage: vi.fn(),
   enrichSharedLink: vi.fn(),
   autoTranscribeIfEnabled: vi.fn(async () => null),
+  // Read by captureErrorDecision when the failure banner classifies the error.
+  isNotConfiguredError: vi.fn(() => false),
+  isInsecureTransportError: vi.fn(() => false),
+  isPermanentError: vi.fn(() => false),
 }));
 
 // NOTE: ../lib/enrichSanitize is deliberately NOT mocked.
@@ -98,7 +102,8 @@ vi.mock("../lib/settings", () => ({
 vi.mock("../voice/VoiceButton", () => ({ VoiceButton: () => null }));
 
 import ShareReceiveScreen from "./ShareReceiveScreen";
-import { enrichSharedLink } from "../lib/dispatcher";
+import { enrichSharedLink, isPermanentError } from "../lib/dispatcher";
+import { HttpError } from "../lib/httpClient";
 import { writeIdea } from "../lib/writer";
 import { getSettings } from "../lib/settings";
 import { recordCapture } from "../lib/storage";
@@ -198,6 +203,43 @@ describe("ShareReceiveScreen", () => {
     // …but the executable payloads must be neutralized by sanitizeMarkdown.
     expect(body).not.toContain("```dataviewjs");
     expect(body).not.toContain("<%");
+  });
+
+  it("offline: saves the share at once and says so plainly, with Re-enrich — not an error", async () => {
+    vi.mocked(enrichSharedLink).mockRejectedValue(
+      new HttpError("OmniRoute network error — no connection", 0),
+    );
+    renderScreen();
+
+    fireEvent.click(await screen.findByText("Save to vault"));
+    await waitFor(() => expect(writeIdea).toHaveBeenCalledTimes(1));
+
+    expect(await screen.findByText(/you appear to be offline/)).toBeTruthy();
+    expect(screen.queryByText(/AI enrichment failed/)).toBeNull();
+    expect(screen.getByText("Re-enrich")).toBeTruthy();
+  });
+
+  it("a 503 is NOT called offline — the real reason stays visible", async () => {
+    vi.mocked(enrichSharedLink).mockRejectedValue(new HttpError("OmniRoute error — bad gateway", 503));
+    renderScreen();
+
+    fireEvent.click(await screen.findByText("Save to vault"));
+    await waitFor(() => expect(writeIdea).toHaveBeenCalledTimes(1));
+
+    expect(await screen.findByText(/bad gateway/)).toBeTruthy();
+    expect(screen.queryByText(/you appear to be offline/)).toBeNull();
+  });
+
+  it("a permanent failure keeps the error wording and its reason", async () => {
+    vi.mocked(isPermanentError).mockReturnValue(true);
+    vi.mocked(enrichSharedLink).mockRejectedValue(new Error("bad api key"));
+    renderScreen();
+
+    fireEvent.click(await screen.findByText("Save to vault"));
+    await waitFor(() => expect(writeIdea).toHaveBeenCalledTimes(1));
+
+    expect(await screen.findByText(/AI enrichment failed — saved as a stub note\. bad api key/)).toBeTruthy();
+    expect(screen.queryByText(/you appear to be offline/)).toBeNull();
   });
 
   it("cancel resets the share context and pops exactly once", async () => {

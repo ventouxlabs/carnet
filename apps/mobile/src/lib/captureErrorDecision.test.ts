@@ -10,10 +10,13 @@ vi.mock("./dispatcher", () => ({
   isInsecureTransportError: (...args: unknown[]) => isInsecureTransportErrorMock(...args),
 }));
 
+import { HttpError } from "./httpClient";
 import {
   askErrorMessage,
   classifyCaptureError,
+  isOfflineCaptureError,
   notConfiguredMessage,
+  shareDegradedNotice,
 } from "./captureErrorDecision";
 
 beforeEach(() => {
@@ -134,5 +137,42 @@ describe("askErrorMessage", () => {
 
   it("stringifies a non-Error throw rather than rendering undefined", () => {
     expect(askErrorMessage("plain string throw", "Groq")).toBe("plain string throw");
+  });
+});
+
+describe("isOfflineCaptureError", () => {
+  it("is true for a lost connection or timeout — a status-0 error", () => {
+    expect(isOfflineCaptureError(new HttpError("network down", 0))).toBe(true);
+  });
+  it("is false for a retryable failure that is NOT a lost connection (5xx, parse errors)", () => {
+    // These are transient for the queue, but "you appear to be offline" would be
+    // wrong and would hide the real reason.
+    expect(isOfflineCaptureError(new HttpError("bad gateway", 503))).toBe(false);
+    expect(isOfflineCaptureError(new Error("unexpected token"))).toBe(false);
+  });
+  it("is false for anything only the user can fix", () => {
+    isPermanentErrorMock.mockReturnValue(true);
+    expect(isOfflineCaptureError(new HttpError("401", 401))).toBe(false);
+    isPermanentErrorMock.mockReturnValue(false);
+    isNotConfiguredErrorMock.mockReturnValue(true);
+    expect(isOfflineCaptureError(new HttpError("no url", 0, { notConfigured: true }))).toBe(false);
+    isNotConfiguredErrorMock.mockReturnValue(false);
+    isInsecureTransportErrorMock.mockReturnValue(true);
+    expect(isOfflineCaptureError(new HttpError("http", 0, { insecureTransport: true }))).toBe(false);
+  });
+});
+
+describe("shareDegradedNotice", () => {
+  it("offline: says so and points at Re-enrich, with no error framing", () => {
+    const msg = shareDegradedNotice(true, "OmniRoute network error — no connection");
+    expect(msg).toContain("offline");
+    expect(msg).toContain("Re-enrich");
+    expect(msg).not.toContain("failed");
+    expect(msg).not.toContain("OmniRoute network error");
+  });
+  it("otherwise: keeps the original error wording and the reason", () => {
+    expect(shareDegradedNotice(false, "bad key")).toBe(
+      "AI enrichment failed — saved as a stub note. bad key",
+    );
   });
 });

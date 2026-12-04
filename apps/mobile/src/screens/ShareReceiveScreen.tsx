@@ -60,6 +60,7 @@ import { caretProps, useCarnetTheme } from "../lib/theme";
 import { deriveTitle } from "@carnet/shared";
 import { getSettings } from "../lib/settings";
 import { resolveActiveProvider, UNKNOWN_PROVIDER_LABEL } from "../lib/llmProviders";
+import { isOfflineCaptureError, shareDegradedNotice } from "../lib/captureErrorDecision";
 import { captureVaultContext, type VaultContext } from "../lib/vaultContext";
 import { resolveContextRoot } from "../lib/vaultRoot";
 
@@ -132,6 +133,8 @@ export default function ShareReceiveScreen({ navigation }: Props) {
    * we fell back to a stub note. Carries the sanitized error message so the
    * user can see auth / model issues they can act on. */
   const [degradedReason, setDegradedReason] = useState<string | null>(null);
+  // The failure was a lost connection, not a fault — the banner says so.
+  const [degradedOffline, setDegradedOffline] = useState(false);
   /** Guards against fast double-taps on Save. `setPhase("saving")` schedules
    * a re-render but does not block the next event synchronously — a second
    * tap before the unmount can trigger writeBinary+writeIdea twice and land
@@ -177,6 +180,7 @@ export default function ShareReceiveScreen({ navigation }: Props) {
     savingRef.current = true;
     setError(null);
     setDegradedReason(null);
+    setDegradedOffline(false);
     setSavingDetail(`${providerLabel} is enriching + saving…`);
     setPhase("saving");
     // A share may take several awaits to read, enrich and write. Keep its
@@ -249,6 +253,7 @@ export default function ShareReceiveScreen({ navigation }: Props) {
           const reason = e instanceof Error ? e.message : String(e);
           console.warn("[ShareReceive] vision enrichment failed:", reason);
           setDegradedReason(reason);
+          setDegradedOffline(isOfflineCaptureError(e));
           // sanitizeMarkdown runs on the LLM path inside executeChat; this
           // degraded stub skips the LLM, so it must sanitize here — the vault
           // is a Dataview/Templater execution surface (see enrichSanitize.ts).
@@ -422,6 +427,7 @@ export default function ShareReceiveScreen({ navigation }: Props) {
           const reason = e instanceof Error ? e.message : String(e);
           console.warn("[ShareReceive] link enrichment failed:", reason);
           setDegradedReason(reason);
+          setDegradedOffline(isOfflineCaptureError(e));
           const head = url ? "Shared link" : "Shared text";
           // Degraded stub bypasses the LLM (where sanitizeMarkdown normally
           // runs) and interpolates ATTACKER-CONTROLLED share text into the
@@ -526,10 +532,12 @@ export default function ShareReceiveScreen({ navigation }: Props) {
       }
       await updateNote(savedFilepath, newMd);
       setDegradedReason(null);
+      setDegradedOffline(false);
     } catch (e: unknown) {
       const reason = e instanceof Error ? e.message : String(e);
       console.warn("[ShareReceive] re-enrich failed:", reason);
       setDegradedReason(reason);
+      setDegradedOffline(isOfflineCaptureError(e));
     } finally {
       savingRef.current = false;
       setPhase("saved");
@@ -634,7 +642,7 @@ export default function ShareReceiveScreen({ navigation }: Props) {
           <Card.Content>
             {degradedReason ? (
               <Banner visible icon="alert" actions={[]} style={styles.degradedBanner}>
-                {`AI enrichment failed — saved as a stub note. ${degradedReason}`}
+                {shareDegradedNotice(degradedOffline, degradedReason)}
               </Banner>
             ) : null}
             <Text variant="bodySmall" selectable style={styles.body}>

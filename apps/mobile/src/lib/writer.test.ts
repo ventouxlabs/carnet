@@ -82,6 +82,7 @@ import {
   writeBinary,
   writeTextFile,
   appendJournal,
+  updateJournalDayFile,
   writePerson,
   readNote,
   updateNote,
@@ -981,5 +982,80 @@ describe("create-only writes are atomic per directory", () => {
     expect(everything).toContain("sidecar");
     expect(everything).toContain("one");
     expect(everything).toContain("two");
+  });
+});
+
+// ── updateJournalDayFile ──────────────────────────────────────────────────────
+
+describe("updateJournalDayFile", () => {
+  beforeEach(clearFiles);
+
+  const DAY = "2026-12-03";
+  const FIRST = `---\ndate: ${DAY}\n---\n# First\n\n## Notes\n- one\n`;
+
+  it("hands transform the file's content as it is NOW and writes the result", async () => {
+    const { filepath } = await appendJournal(DAY, FIRST);
+    const seen: string[] = [];
+    const out = await updateJournalDayFile(DAY, (current) => {
+      seen.push(current);
+      return current.replace("- one", "- ONE");
+    });
+    expect(seen).toEqual([FIRST]);
+    expect(_files.get(filepath)!.content).toContain("- ONE");
+    expect(out).toEqual({ filepath, markdown: _files.get(filepath)!.content });
+  });
+
+  it("returns null and creates nothing when there is no day file", async () => {
+    const out = await updateJournalDayFile(DAY, () => "x");
+    expect(out).toBeNull();
+    expect([..._files.keys()].some((k) => k.includes("Journal"))).toBe(false);
+  });
+
+  it("returns null and leaves the file byte-identical when transform declines", async () => {
+    const { filepath } = await appendJournal(DAY, FIRST);
+    const out = await updateJournalDayFile(DAY, () => null);
+    expect(out).toBeNull();
+    expect(_files.get(filepath)!.content).toBe(FIRST);
+  });
+
+  it("does not rewrite the file when nothing changed", async () => {
+    await appendJournal(DAY, FIRST);
+    const fs = await import("expo-file-system/legacy");
+    vi.mocked(fs.writeAsStringAsync).mockClear();
+    await updateJournalDayFile(DAY, (current) => current);
+    expect(fs.writeAsStringAsync).not.toHaveBeenCalled();
+  });
+
+  it("serializes with appendJournal: an entry appended while an update runs is not lost", async () => {
+    const { filepath } = await appendJournal(DAY, FIRST);
+    const second = `---\ndate: ${DAY}\n---\n# Second\n\n## Notes\n- two\n`;
+
+    // Start the update first, but make its transform slow to yield, so the
+    // append is queued behind it rather than racing it.
+    const update = updateJournalDayFile(DAY, (current) => current.replace("- one", "- ONE"));
+    const append = appendJournal(DAY, second);
+    await Promise.all([update, append]);
+
+    const content = _files.get(filepath)!.content;
+    expect(content).toContain("- ONE");
+    expect(content).toContain("# Second");
+    expect(content).toContain("- two");
+  });
+
+  it("many interleaved appends and updates all land (no lost write)", async () => {
+    const { filepath } = await appendJournal(DAY, FIRST);
+    const ops: Promise<unknown>[] = [];
+    for (let i = 0; i < 8; i++) {
+      ops.push(
+        appendJournal(DAY, `---\ndate: ${DAY}\n---\n# Entry ${i}\n\n## Notes\n- n${i}\n`),
+      );
+      ops.push(updateJournalDayFile(DAY, (c) => `${c.trimEnd()}\n\nUPDATE ${i}\n`));
+    }
+    await Promise.all(ops);
+    const content = _files.get(filepath)!.content;
+    for (let i = 0; i < 8; i++) {
+      expect(content, `append ${i}`).toContain(`# Entry ${i}`);
+      expect(content, `update ${i}`).toContain(`UPDATE ${i}`);
+    }
   });
 });

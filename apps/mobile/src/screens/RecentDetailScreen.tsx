@@ -79,6 +79,8 @@ import {
   isReEnrichableMode,
   reEnrichNoteInPlace,
 } from "../lib/finishEnrichment";
+import { hasPendingEntries } from "../lib/journalPending";
+import { finishAllPendingJournalEntries } from "../lib/journalRawEntry";
 import { enhanceNoteProse } from "../lib/enhanceProse";
 import { attachPhotoToNote } from "../lib/attachPhotoToNote";
 import { FALLBACK_PROVIDER_FIELD } from "../lib/dispatcher";
@@ -348,15 +350,25 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
     setReEnrichError(null);
     setReEnriching(true);
     try {
-      const outcome = await finishPendingEnrichment({
-        body,
-        filepath: entry.filepath,
-        mode: entry.mode,
-        vaultContext,
-      });
+      // A Journal day file is finished entry by entry: each raw entry the user
+      // captured offline is enriched IN PLACE, and the rest of the day is left
+      // exactly as it is — see journalRawEntry.ts.
+      const outcome =
+        entry.mode === "journal"
+          ? await finishAllPendingJournalEntries({ filepath: entry.filepath }, vaultContext)
+          : await finishPendingEnrichment({
+              body,
+              filepath: entry.filepath,
+              mode: entry.mode,
+              vaultContext,
+            });
       if (outcome.kind === "updated") {
         setBody(outcome.markdown);
         refreshNoteSurfaces(outcome.markdown);
+        // Some entries landed, a later one did not: keep the work, say why.
+        if ("reason" in outcome && typeof outcome.reason === "string") {
+          setReEnrichError(outcome.reason);
+        }
       } else setReEnrichError(outcome.reason);
     } finally {
       // Explicit release (#114 pattern, see handleDelete) — see handleReEnrich.
@@ -826,7 +838,10 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
           visible={actionsOpen}
           onDismiss={() => setActionsOpen(false)}
           canReEnrich={canReEnrich}
-          canFinishEnrichment={!missing && isPendingEnrich(body)}
+          canFinishEnrichment={
+            !missing &&
+            (isPendingEnrich(body) || (entry.mode === "journal" && hasPendingEntries(body)))
+          }
           onFinishEnrichment={fromSheet(() => void handleFinishEnrichment())}
           canReEnrichGeneral={
             !missing &&

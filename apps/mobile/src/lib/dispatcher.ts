@@ -59,6 +59,8 @@ import * as llmClient from "./llmClient";
 import type { EnrichResult, ProviderConfig } from "./llmClient";
 import type { SelectedNote } from "./retrospective";
 import { isLocalNetworkUrl } from "./netAllowlist";
+import { isProviderReachable } from "./enrichmentPreflight";
+import { LlmClientError } from "./llmErrors";
 import {
   getFrontmatterTags,
   normalizeTag,
@@ -239,6 +241,17 @@ async function withFallbackChain<T>(
 ): Promise<{ result: T; usedFallback: boolean; fallbackProviderId: string | null }> {
   const primaryConfig = await buildConfig(settings, primaryId);
   try {
+    // Fail the primary attempt in seconds, not after the request timeout, when
+    // there is plainly no route to it — the capture then takes the same
+    // fallback/queue path a slow network error would, just without the wait.
+    if (!(await isProviderReachable(primaryConfig.baseUrl, {
+        allowInsecureTransport: primaryConfig.allowInsecureTransport,
+      }))) {
+      throw new LlmClientError(
+        `${primaryConfig.label} network error — no connection`,
+        0,
+      );
+    }
     const result = await call(primaryConfig);
     return { result, usedFallback: false, fallbackProviderId: null };
   } catch (err: unknown) {
