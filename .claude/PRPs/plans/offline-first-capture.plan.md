@@ -13,7 +13,7 @@ they had stopped using Carnet.
 
 Capture must never wait on, or fail because of, a missing connection. The user's words are
 written to the vault FIRST, as a plain note they can see and edit; enrichment runs when a
-provider is reachable — automatically (the queue) or on demand (**Enrich now**).
+provider is reachable — automatically (the queue) or on demand (**Enrich**, always optional).
 
 ## What shipped
 
@@ -22,8 +22,11 @@ provider is reachable — automatically (the queue) or on demand (**Enrich now**
    primary attempt in seconds instead of the 20 s request timeout, and the capture then takes
    the existing fallback-provider / queue path. Skips local providers, blank URLs and cleartext
    hosts the transport gate refuses. Positives cached 10 s; negatives never cached.
-2. **Saved screen: Enrich now + Edit** for Idea and Note whose enrichment is queued or failed.
-   Edit reuses the existing "rewrite the same note" resubmit path.
+2. **Saved screen: one optional Enrich button** for Idea/Note/Person/Journal whose enrichment is
+   queued or failed. Enriching is never required — the note is already saved and can be opened
+   and edited as it is, so the card offers nothing but Enrich (and Done) and says so. The Edit
+   button shown while an enrichment is RUNNING stays: it is the escape hatch from a long wait,
+   and it reuses the existing "rewrite the same note" resubmit path.
 3. **Person offline** — `lib/personSaveFirst.ts`, `lib/personOfflineSave.ts`. A transient
    failure writes a raw `pending-enrich` note to `People/` and queues an in-place retry
    (`PersonPayload.filepath` + baselines). `finishPendingEnrichment` now routes a pending
@@ -52,7 +55,7 @@ re-enrichment of Journal (it would collapse the day). So the unit is the ENTRY:
   `writer.updateJournalDayFile`, which takes the SAME locks as `appendJournal` and re-reads the
   file under them, so an entry appended (or another drain applied) mid-call is kept and nothing
   is re-asked of the model.
-- **Edit** rewrites the words in place and then enriches that entry; if the entry has vanished
+- **Edit** (shown while an enrichment is running) rewrites the words in place and then enriches that entry; if the entry has vanished
   the form is treated as a new capture, so words are never lost. An Edit tapped mid-write, or
   mid-enrichment, resumes the same entry / discards the abandoned reply (`shouldApply`).
 - **Queue** rows carry `pendingEntryId`; a vanished entry counts as processed (it can never
@@ -76,7 +79,7 @@ re-enrichment of Journal (it would collapse the day). So the unit is the ENTRY:
   so a host that is up but slower than 4 s to answer HEAD is treated as offline: the capture
   is saved raw and enriched later — never lost, never an error. Failures are cached for 5 s so
   a drain of N queued rows pays one probe, not N.
-- Stale queue rows (left behind by Edit-then-Send / Enrich now) are skipped without a model
+- Stale queue rows (left behind by Edit-then-Send / Enrich) are skipped without a model
   call for Person (baseline bytes checked first) and Journal (entry looked up first); an old
   Idea/Note row still pays a model call before the existing baseline guard drops it.
 - `CaptureScreen.tsx` is still over the 800-line norm (1,480 → 1,140 after the Person/Journal
@@ -89,7 +92,7 @@ re-enrichment of Journal (it would collapse the day). So the unit is the ENTRY:
 
 - **Idea with "Preview before saving" on** now saves a raw note offline (it used to fall back
   to the opaque queue): the preview's offline failure continues down the save-first path, skips
-  a second doomed enrichment attempt, and offers Enrich now / Edit. A permanent failure still
+  a second doomed enrichment attempt, and offers the optional Enrich. A permanent failure still
   keeps the text and shows its message.
 - **A journal day with pending entries is badged** on Home and Search: the note index reports
   `pending-enrich` for a day file with a well-formed pending entry, and clears it when the last

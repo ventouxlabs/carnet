@@ -390,7 +390,7 @@ describe("CaptureScreen (idea)", () => {
       expect(screen.queryByText("Offline — capture queued.")).toBeNull();
     });
 
-    it("offers Enrich now and Edit on the saved note", async () => {
+    it("offers a single optional Enrich on the saved note — no Edit", async () => {
       previewOn();
       vi.mocked(enrichIdea).mockRejectedValueOnce(new Error("network down"));
       renderScreen();
@@ -398,8 +398,10 @@ describe("CaptureScreen (idea)", () => {
       fireEvent.change(input, { target: { value: "my idea" } });
       fireEvent.click(screen.getByText("Send"));
       await screen.findByText("Saved to vault");
-      expect(screen.getByText("Enrich now")).toBeTruthy();
-      expect(screen.getByText("Edit")).toBeTruthy();
+      expect(screen.getByText("Enrich")).toBeTruthy();
+      // Enriching is optional and the note is already saved; editing it happens
+      // by opening it, not from the capture screen.
+      expect(screen.queryByText("Edit")).toBeNull();
     });
 
     it("a permanent failure still surfaces its message and keeps the text (no raw note)", async () => {
@@ -446,19 +448,19 @@ describe("CaptureScreen (idea)", () => {
       return view;
     }
 
-    it("offers Enrich now and Edit — not just an informational banner", async () => {
+    it("offers one optional Enrich button — and nothing that pushes the user to wait", async () => {
       await captureOffline();
-      expect(screen.getByText(/enrichment queued/)).toBeTruthy();
-      expect(screen.getByText("Enrich now")).toBeTruthy();
-      expect(screen.getByText("Edit")).toBeTruthy();
+      expect(screen.getByText(/Enriching is optional/)).toBeTruthy();
+      expect(screen.getByText("Enrich")).toBeTruthy();
+      expect(screen.queryByText("Edit")).toBeNull();
       // A queued (transient) state is not the degraded wording.
       expect(screen.queryByText(/Your note is safe in the vault/)).toBeNull();
     });
 
-    it("Enrich now re-runs enrichment on the saved note and closes on success", async () => {
+    it("Enrich re-runs enrichment on the saved note and closes on success", async () => {
       const { navigation } = await captureOffline();
       vi.mocked(enrichIdeaInPlace).mockClear();
-      fireEvent.click(screen.getByText("Enrich now"));
+      fireEvent.click(screen.getByText("Enrich"));
       await waitFor(() => expect(enrichIdeaInPlace).toHaveBeenCalledTimes(1));
       expect(enrichIdeaInPlace).toHaveBeenCalledWith(
         expect.objectContaining({ filepath: "file:///v/Ideas/my-idea.md", text: "my idea" }),
@@ -466,54 +468,28 @@ describe("CaptureScreen (idea)", () => {
       await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
     });
 
-    it("Enrich now that fails offline again keeps the buttons available", async () => {
+    it("Enrich that fails offline again keeps the button available", async () => {
       await captureOffline();
       vi.mocked(enrichIdeaInPlace).mockResolvedValueOnce({
         kind: "failed",
         transient: true,
         reason: "still offline",
       });
-      fireEvent.click(screen.getByText("Enrich now"));
+      fireEvent.click(screen.getByText("Enrich"));
       await waitFor(() => expect(enrichIdeaInPlace).toHaveBeenCalledTimes(2));
-      expect(await screen.findByText("Enrich now")).toBeTruthy();
-      expect(screen.getByText("Edit")).toBeTruthy();
+      expect(await screen.findByText("Enrich")).toBeTruthy();
+      expect(screen.queryByText("Edit")).toBeNull();
     });
 
-    it("Edit restores the text and re-saving rewrites the SAME note, not a second one", async () => {
-      await captureOffline("my idea");
-      vi.mocked(writeRawIdea).mockClear();
-      fireEvent.click(screen.getByText("Edit"));
-
-      const input = (await screen.findByPlaceholderText(
-        "What's on your mind?",
-      )) as HTMLTextAreaElement;
-      expect(input.value).toBe("my idea");
-
-      fireEvent.change(input, { target: { value: "my edited idea" } });
-      fireEvent.click(screen.getByText("Send"));
-
-      await waitFor(() =>
-        expect(rewriteRawIdea).toHaveBeenCalledWith(
-          expect.objectContaining({
-            filepath: "file:///v/Ideas/my-idea.md",
-            text: "my edited idea",
-          }),
-          expect.any(Date),
-        ),
-      );
-      expect(writeRawIdea).not.toHaveBeenCalled();
-    });
-
-    it("does not offer Enrich now once enrichment has landed (conflict notice only)", async () => {
+    it("offers nothing once enrichment has landed (conflict notice only)", async () => {
       vi.mocked(enrichIdeaInPlace).mockResolvedValueOnce({ kind: "conflict" });
       renderScreen();
       const input = await screen.findByPlaceholderText("What's on your mind?");
       fireEvent.change(input, { target: { value: "my idea" } });
       fireEvent.click(screen.getByText("Send"));
       await screen.findByText("Saved to vault");
-      expect(screen.queryByText("Enrich now")).toBeNull();
-      // …but the note can still be reopened.
-      expect(screen.getByText("Edit")).toBeTruthy();
+      expect(screen.queryByText("Enrich")).toBeNull();
+      expect(screen.queryByText("Edit")).toBeNull();
     });
   });
 
@@ -1350,19 +1326,19 @@ describe("CaptureScreen (person) — offline", () => {
     // The retry is queued INSIDE saveRawPersonOffline, against the note on
     // disk — the screen must not also enqueue a second, note-less copy.
     expect(enqueue).not.toHaveBeenCalled();
-    expect(screen.getByText(/enrichment queued/)).toBeTruthy();
+    expect(screen.getByText(/Enriching is optional/)).toBeTruthy();
     expect(screen.queryByText("Offline — capture queued.")).toBeNull();
   });
 
-  it("offers Enrich now and Edit", async () => {
+  it("offers a single optional Enrich — no Edit", async () => {
     await capturePersonOffline();
-    expect(screen.getByText("Enrich now")).toBeTruthy();
-    expect(screen.getByText("Edit")).toBeTruthy();
+    expect(screen.getByText("Enrich")).toBeTruthy();
+    expect(screen.queryByText("Edit")).toBeNull();
   });
 
-  it("Enrich now enriches the saved note in place and closes on success", async () => {
+  it("Enrich enriches the saved note in place and closes on success", async () => {
     const { navigation } = await capturePersonOffline();
-    fireEvent.click(screen.getByText("Enrich now"));
+    fireEvent.click(screen.getByText("Enrich"));
     await waitFor(() => expect(enrichRawPersonInPlace).toHaveBeenCalledTimes(1));
     expect(enrichRawPersonInPlace).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1371,25 +1347,6 @@ describe("CaptureScreen (person) — offline", () => {
       }),
     );
     await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
-  });
-
-  it("Edit restores the card text; Send rewrites the SAME note and enriches it — no preview, no twin", async () => {
-    await capturePersonOffline();
-    vi.mocked(saveRawPersonOffline).mockClear();
-    vi.mocked(enrichPerson).mockClear();
-    fireEvent.click(screen.getByText("Edit"));
-    expect(await screen.findByDisplayValue("Ada Lovelace")).toBeTruthy();
-
-    fireEvent.click(screen.getByText("Send"));
-    await waitFor(() => expect(saveRawPersonOffline).toHaveBeenCalled());
-    expect(saveRawPersonOffline).toHaveBeenCalledWith(
-      expect.objectContaining({ resumeFilepath: "file:///v/People/ada-lovelace.md" }),
-    );
-    // Enriched in place — NOT through the preview-and-confirm path, which would
-    // write a second note beside the raw one.
-    await waitFor(() => expect(enrichRawPersonInPlace).toHaveBeenCalled());
-    expect(enrichPerson).not.toHaveBeenCalled();
-    expect(screen.queryByText("Save")).toBeNull();
   });
 
   it("Edit tapped mid raw-person-write resumes that note instead of writing a second", async () => {
@@ -1421,14 +1378,14 @@ describe("CaptureScreen (person) — offline", () => {
     );
   });
 
-  it("Edit tapped DURING Enrich now restores the saved words and resumes the same note", async () => {
+  it("Edit tapped DURING Enrich restores the saved words and resumes the same note", async () => {
     // The saved flow has already cleared the form, so Edit must put it back —
     // and aim the next Send at the raw note, or it overwrites that note's words
     // with whatever the user types into an empty form.
     await capturePersonOffline();
     const enriching = deferred<Awaited<ReturnType<typeof enrichRawPersonInPlace>>>();
     vi.mocked(enrichRawPersonInPlace).mockReturnValueOnce(enriching.promise);
-    fireEvent.click(screen.getByText("Enrich now"));
+    fireEvent.click(screen.getByText("Enrich"));
     await waitFor(() => expect(enrichRawPersonInPlace).toHaveBeenCalled());
 
     fireEvent.click(await screen.findByText("Edit"));
@@ -1484,20 +1441,20 @@ describe("CaptureScreen (journal) — offline", () => {
     // The retry is queued INSIDE saveRawJournalOffline, against the entry in the
     // file — the screen must not also enqueue a second, entry-less copy.
     expect(enqueue).not.toHaveBeenCalled();
-    expect(screen.getByText(/enrichment queued/)).toBeTruthy();
+    expect(screen.getByText(/Enriching is optional/)).toBeTruthy();
     expect(screen.queryByText("Offline — capture queued.")).toBeNull();
   });
 
-  it("offers Enrich now and Edit, and clears the form", async () => {
+  it("offers a single optional Enrich — no Edit — and clears the form", async () => {
     await captureJournalOffline();
-    expect(screen.getByText("Enrich now")).toBeTruthy();
-    expect(screen.getByText("Edit")).toBeTruthy();
+    expect(screen.getByText("Enrich")).toBeTruthy();
+    expect(screen.queryByText("Edit")).toBeNull();
     expect(clearDraftMock).toHaveBeenCalled();
   });
 
-  it("Enrich now enriches that entry in place and closes on success", async () => {
+  it("Enrich enriches that entry in place and closes on success", async () => {
     const { navigation } = await captureJournalOffline();
-    fireEvent.click(screen.getByText("Enrich now"));
+    fireEvent.click(screen.getByText("Enrich"));
     await waitFor(() => expect(finishJournalEntry).toHaveBeenCalledTimes(1));
     expect(finishJournalEntry).toHaveBeenCalledWith(
       expect.objectContaining({ date: "2026-12-03", id: "k3x9a-q7w2" }),
@@ -1512,81 +1469,64 @@ describe("CaptureScreen (journal) — offline", () => {
     );
   });
 
-  it("Enrich now that fails offline again keeps the buttons", async () => {
+  it("Enrich that fails offline again keeps the button", async () => {
     await captureJournalOffline();
     vi.mocked(finishJournalEntry).mockResolvedValueOnce({
       kind: "failed",
       transient: true,
       reason: "still offline",
     });
-    fireEvent.click(screen.getByText("Enrich now"));
+    fireEvent.click(screen.getByText("Enrich"));
     await waitFor(() => expect(finishJournalEntry).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText("Enrich now")).toBeTruthy();
-    expect(screen.getByText("Edit")).toBeTruthy();
+    expect(await screen.findByText("Enrich")).toBeTruthy();
+    expect(screen.queryByText("Edit")).toBeNull();
   });
 
-  it("a permanent failure on Enrich now shows the degraded wording and Re-enrich", async () => {
+  it("a permanent failure on Enrich shows the degraded wording and Re-enrich", async () => {
     await captureJournalOffline();
     vi.mocked(finishJournalEntry).mockResolvedValueOnce({
       kind: "failed",
       transient: false,
       reason: "bad api key",
     });
-    fireEvent.click(screen.getByText("Enrich now"));
+    fireEvent.click(screen.getByText("Enrich"));
     expect(await screen.findByText(/bad api key/)).toBeTruthy();
     expect(screen.getByText("Re-enrich")).toBeTruthy();
   });
 
-  it("an entry deleted in Obsidian is reported as kept-as-is, with no Enrich now", async () => {
+  it("an entry deleted in Obsidian is reported as kept-as-is, with no Enrich", async () => {
     await captureJournalOffline();
     vi.mocked(finishJournalEntry).mockResolvedValueOnce({ kind: "missing" });
-    fireEvent.click(screen.getByText("Enrich now"));
+    fireEvent.click(screen.getByText("Enrich"));
     expect(await screen.findByText(/your version was kept/)).toBeTruthy();
-    expect(screen.queryByText("Enrich now")).toBeNull();
-  });
-
-  it("Edit restores the words; Send rewrites THAT entry and enriches it — never a second entry", async () => {
-    const { navigation } = await captureJournalOffline("walked to the ofice");
-    vi.mocked(saveRawJournalOffline).mockClear();
-    vi.mocked(enrichJournal).mockClear();
-    fireEvent.click(screen.getByText("Edit"));
-
-    const input = (await screen.findByPlaceholderText("Transcript — speak or type")) as HTMLTextAreaElement;
-    expect(input.value).toBe("walked to the ofice");
-    fireEvent.change(input, { target: { value: "walked to the office" } });
-    fireEvent.click(screen.getByText("Send"));
-
-    await waitFor(() => expect(editRawJournalEntry).toHaveBeenCalled());
-    expect(editRawJournalEntry).toHaveBeenCalledWith(
-      expect.objectContaining({ date: "2026-12-03", id: "k3x9a-q7w2", text: "walked to the office" }),
-      expect.any(Object),
-    );
-    await waitFor(() => expect(finishJournalEntry).toHaveBeenCalled());
-    // Enriched in place — not via the preview-and-append path, and not a new entry.
-    expect(enrichJournal).not.toHaveBeenCalled();
-    expect(saveRawJournalOffline).not.toHaveBeenCalled();
-    await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+    expect(screen.queryByText("Enrich")).toBeNull();
   });
 
   it("Edit on an entry that is gone from the file falls back to a brand-new capture", async () => {
     await captureJournalOffline();
+    const enriching = deferred<Awaited<ReturnType<typeof finishJournalEntry>>>();
+    vi.mocked(finishJournalEntry).mockReturnValueOnce(enriching.promise);
+    fireEvent.click(screen.getByText("Enrich"));
+    await waitFor(() => expect(finishJournalEntry).toHaveBeenCalled());
+    fireEvent.click(await screen.findByText("Edit"));
+    await screen.findByDisplayValue("walked to the office");
+
     vi.mocked(saveRawJournalOffline).mockClear();
+    // The user deleted that entry in Obsidian meanwhile.
     vi.mocked(editRawJournalEntry).mockResolvedValueOnce(null);
     vi.mocked(enrichJournal).mockRejectedValueOnce(OFFLINE);
-
-    fireEvent.click(screen.getByText("Edit"));
-    await screen.findByDisplayValue("walked to the office");
     fireEvent.click(screen.getByText("Send"));
 
     // Nothing to resume, so the words are captured again rather than lost.
     await waitFor(() => expect(saveRawJournalOffline).toHaveBeenCalledTimes(1));
+    enriching.resolve({ kind: "cancelled" });
   });
 
-  it("Edit tapped DURING Enrich now restores the saved words and resumes the same entry", async () => {
+  it("Edit tapped DURING Enrich restores the saved words and resumes the same entry", async () => {
     await captureJournalOffline("walked to the office");
     const enriching = deferred<Awaited<ReturnType<typeof finishJournalEntry>>>();
     vi.mocked(finishJournalEntry).mockReturnValueOnce(enriching.promise);
-    fireEvent.click(screen.getByText("Enrich now"));
+    fireEvent.click(screen.getByText("Enrich"));
     await waitFor(() => expect(finishJournalEntry).toHaveBeenCalled());
 
     fireEvent.click(await screen.findByText("Edit"));
@@ -1610,15 +1550,21 @@ describe("CaptureScreen (journal) — offline", () => {
 
   it("Edit tapped during the enrichment that follows an Edit-then-Send resumes the entry again", async () => {
     await captureJournalOffline("walked to the ofice");
-    fireEvent.click(screen.getByText("Edit"));
+    const first = deferred<Awaited<ReturnType<typeof finishJournalEntry>>>();
+    vi.mocked(finishJournalEntry).mockReturnValueOnce(first.promise);
+    fireEvent.click(screen.getByText("Enrich"));
+    await waitFor(() => expect(finishJournalEntry).toHaveBeenCalledTimes(1));
+
+    // First Edit (mid-enrichment): restores the words and aims Send at the entry.
+    fireEvent.click(await screen.findByText("Edit"));
     const input = (await screen.findByPlaceholderText("Transcript — speak or type")) as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: "walked to the office" } });
 
-    const enriching = deferred<Awaited<ReturnType<typeof finishJournalEntry>>>();
-    vi.mocked(finishJournalEntry).mockReturnValueOnce(enriching.promise);
+    const second = deferred<Awaited<ReturnType<typeof finishJournalEntry>>>();
+    vi.mocked(finishJournalEntry).mockReturnValueOnce(second.promise);
     fireEvent.click(screen.getByText("Send"));
     await waitFor(() => expect(editRawJournalEntry).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(finishJournalEntry).toHaveBeenCalled());
+    await waitFor(() => expect(finishJournalEntry).toHaveBeenCalledTimes(2));
 
     // The Send cleared the form and dropped the edit target; Edit must restore both.
     fireEvent.click(await screen.findByText("Edit"));
@@ -1628,7 +1574,8 @@ describe("CaptureScreen (journal) — offline", () => {
     fireEvent.click(screen.getByText("Send"));
     await waitFor(() => expect(editRawJournalEntry).toHaveBeenCalledTimes(2));
     expect(saveRawJournalOffline).not.toHaveBeenCalled();
-    enriching.resolve({ kind: "cancelled" });
+    first.resolve({ kind: "cancelled" });
+    second.resolve({ kind: "cancelled" });
   });
 
   it("a permanent failure surfaces its message and keeps the form (nothing is written)", async () => {

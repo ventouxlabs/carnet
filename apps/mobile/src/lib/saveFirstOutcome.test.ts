@@ -33,7 +33,7 @@ describe("planSaveFirstOutcome", () => {
       fallbackNotice: SAVE_FIRST_QUEUE_FAILED_NOTICE,
     });
     expect(plan.kind === "queue" && plan.notice).toBe(
-      "Saved as a raw note — enrichment queued and will finish when Groq is reachable.",
+      "Saved. Enriching is optional — it will run on its own when Groq is reachable, or tap Enrich.",
     );
   });
 
@@ -46,7 +46,7 @@ describe("planSaveFirstOutcome", () => {
     expect(plan).toEqual({
       kind: "queue",
       notice:
-        "Saved as a raw note — enrichment queued and will finish when your LLM provider is reachable.",
+        "Saved. Enriching is optional — it will run on its own when your LLM provider is reachable, or tap Enrich.",
       fallbackNotice: SAVE_FIRST_QUEUE_FAILED_NOTICE,
     });
   });

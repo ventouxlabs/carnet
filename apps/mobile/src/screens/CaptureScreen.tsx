@@ -157,7 +157,7 @@ export default function CaptureScreen({ route, navigation }: Props) {
   const [degradedReason, setDegradedReason] = useState<string | null>(null);
   const [enrichNotice, setEnrichNotice] = useState<string | null>(null);
   // True while the saved raw note is still waiting for enrichment (queued after
-  // a transient failure, offline). Drives the saved screen's Enrich now button —
+  // a transient failure, offline). Drives the saved screen's Enrich button —
   // `degradedReason` alone only covers a PERMANENT failure.
   const [enrichPending, setEnrichPending] = useState(false);
   // The captured Idea inputs, stashed so the saved-screen Re-enrich can re-run
@@ -480,11 +480,9 @@ export default function CaptureScreen({ route, navigation }: Props) {
     resubmitPersonEdit,
     saveJournalOffline,
     resubmitJournalEdit,
-    editSavedRaw,
     reEnrichSavedRaw,
     resumeRawEntryOnEdit,
     resetRawWrites,
-    hasSavedRaw,
   } = useRawEntryFlows({
     mode, text, setText, ocrText, setOcrText, transcript, setTranscript, tags, setTags,
     location, setLocation, places, setPlaces, setPhase, setError, setDegradedReason,
@@ -611,37 +609,6 @@ export default function CaptureScreen({ route, navigation }: Props) {
       }
     }
     await resumeRawEntryOnEdit();
-    setPhase("input");
-  };
-
-  /** Edit the raw note from the saved screen — what a user who captured offline
-   * needs when they spot a typo before enrichment has run. Restores the draft
-   * and points the resubmit at the note already on disk, so Send rewrites THAT
-   * note (and re-enriches it) instead of writing a second one. Any queued retry
-   * for the old text is harmless: it carries the raw note's baseline, so the
-   * conflict guard skips it once the note has changed. */
-  const editSaved = (): void => {
-    if (editSavedRaw()) return;
-    const ctx = saveFirstCtxRef.current;
-    if (!ctx || !savedFilepath) return;
-    // Invalidates anything still in flight for the attempt being abandoned.
-    submitGenerationRef.current += 1;
-    setError(null);
-    setDegradedReason(null);
-    setEnrichNotice(null);
-    setEnrichPending(false);
-    setText(ctx.text);
-    setTags(ctx.tags);
-    setLocation(ctx.location ?? null);
-    // Carry the note's already-written attachments across, exactly as Edit
-    // during enrichment does — see preservedAttachmentsRef.
-    const attachments = ctx.attachments;
-    if (attachments && attachments.length > 0) {
-      preservedAttachmentsRef.current = attachments;
-      setSavedAttachments(attachments.map((a) => ({ filename: a.filename, kind: a.kind })));
-    }
-    submittedDraftRef.current = ctx;
-    setEditingFilepath(savedFilepath);
     setPhase("input");
   };
 
@@ -800,7 +767,7 @@ export default function CaptureScreen({ route, navigation }: Props) {
         void clearDraft(mode, attemptVaultContextRef.current?.profileId ?? draftProfileId).catch(() => undefined);
         // The preview already learned the provider is unreachable, so don't make
         // the user wait for a second doomed attempt: go straight to the queued
-        // state with the raw note saved and Enrich now / Edit on offer.
+        // state with the raw note saved and an optional Enrich on offer.
         const outcome: EnrichIdeaOutcome =
           offlineFromPreview !== null
             ? { kind: "failed", transient: true, reason: offlineFromPreview }
@@ -1125,9 +1092,7 @@ export default function CaptureScreen({ route, navigation }: Props) {
           enrichNotice={enrichNotice}
           savedFilepath={savedFilepath}
           canEnrich={Boolean(degradedReason) || enrichPending}
-          canEdit={Boolean(saveFirstCtxRef.current || hasSavedRaw())}
           onReEnrich={reEnrichSaved}
-          onEdit={editSaved}
           onDone={() => navigation.goBack()}
         />
       )}

@@ -326,12 +326,10 @@ interface CaptureSavedCardProps {
   /** Info line (queued offline, or conflict-kept-your-version). */
   enrichNotice: string | null;
   savedFilepath: string | null;
-  /** Enrichment hasn't run yet (queued offline) or failed — offer to run it now. */
+  /** Enrichment hasn't run yet (saved offline) or failed — offer it. Always optional:
+   * the note is already saved and can be opened and edited as it is. */
   canEnrich: boolean;
-  /** The raw note can be reopened for editing before it is enriched. */
-  canEdit: boolean;
   onReEnrich: () => void;
-  onEdit: () => void;
   onDone: () => void;
 }
 
@@ -343,9 +341,7 @@ export function CaptureSavedCard({
   enrichNotice,
   savedFilepath,
   canEnrich,
-  canEdit,
   onReEnrich,
-  onEdit,
   onDone,
 }: CaptureSavedCardProps) {
   return (
@@ -371,14 +367,9 @@ export function CaptureSavedCard({
         </HelperText>
       </Card.Content>
       <Card.Actions>
-        {canEdit ? (
-          <Button mode="text" onPress={onEdit} accessibilityLabel="Edit note">
-            Edit
-          </Button>
-        ) : null}
         {canEnrich ? (
           <Button mode="text" onPress={onReEnrich}>
-            {degradedReason ? "Re-enrich" : "Enrich now"}
+            {degradedReason ? "Re-enrich" : "Enrich"}
           </Button>
         ) : null}
         <Button mode="contained" onPress={onDone}>

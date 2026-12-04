@@ -4,9 +4,9 @@
  * When a Person or Journal capture's enrichment fails offline, the user's words
  * are saved into the vault first (a raw note in People/, a raw entry in today's
  * Journal day file — see personSaveFirst.ts / journalRawEntry.ts) and the saved
- * screen offers Enrich now and Edit. This hook owns everything specific to that:
- * the raw writes, re-enrichment, Edit-then-Send, and what to restore when Edit is
- * tapped mid-flight. The screen keeps the form, the phase machine and the Idea /
+ * screen offers an optional Enrich. This hook owns everything specific to that: the
+ * raw writes, re-enrichment, Edit-then-Send (reached from the Edit button shown while
+ * an enrichment is running), and what to restore when Edit is tapped mid-flight. The screen keeps the form, the phase machine and the Idea /
  * Note flows, and reaches in through the small surface this returns.
  *
  * It is a straight relocation of code that lived inline (CaptureScreen had grown
@@ -108,7 +108,7 @@ export function useRawEntryFlows(deps: RawEntryFlowDeps) {
   } = deps;
 
   // The raw Person note saved offline (see savePersonOffline) — what the saved
-  // screen's Enrich now / Edit act on, as saveFirstCtxRef is for Idea/Note.
+  // screen's Enrich acts on, as saveFirstCtxRef is for Idea/Note.
   const savedPersonRef = useRef<{
     person: RawPersonInput;
     rawMarkdown: string;
@@ -125,7 +125,7 @@ export function useRawEntryFlows(deps: RawEntryFlowDeps) {
   // in the day file and enriches it in place, rather than appending a new one.
   const [editingJournal, setEditingJournal] = useState<{ date: string; id: string } | null>(null);
 
-  /** Enrich now, for a raw Person note saved offline. Same shape as the Idea
+  /** Enrich, for a raw Person note saved offline. Same shape as the Idea
    * path above: baseline first, then the bytes at that baseline, then a guarded
    * in-place write — a transient failure re-queues, a permanent one degrades. */
   const reEnrichSavedPerson = async (
@@ -194,7 +194,7 @@ export function useRawEntryFlows(deps: RawEntryFlowDeps) {
     );
   };
 
-  /** Enrich now, for a raw Journal entry saved offline. */
+  /** Enrich, for a raw Journal entry saved offline. */
   const reEnrichSavedJournal = async (saved: SavedJournalEntry, filepath: string): Promise<void> => {
     setError(null);
     setDegradedReason(null);
@@ -319,7 +319,7 @@ export function useRawEntryFlows(deps: RawEntryFlowDeps) {
   };
 
   /** The raw note is safely on disk: clear the form so a back-out leaves nothing
-   * staged, and remember what Enrich now / Edit act on. */
+   * staged, and remember what Enrich acts on. */
   const settlePersonSaved = (
     person: RawPersonInput,
     saved: { filepath: string; markdown: string },
@@ -370,45 +370,7 @@ export function useRawEntryFlows(deps: RawEntryFlowDeps) {
     }
   };
 
-  /** Edit from the saved screen, for a raw Person note or Journal entry: put the
-   * form back from what was saved and aim the next Send at that same note/entry.
-   * Returns false when nothing raw is saved (the caller then handles an Idea). */
-  const editSavedRaw = (): boolean => {
-    const savedPerson = savedPersonRef.current;
-    if (savedPerson && savedFilepath) {
-      submitGenerationRef.current += 1;
-      setError(null);
-      setDegradedReason(null);
-      setEnrichNotice(null);
-      setEnrichPending(false);
-      setText(savedPerson.person.context);
-      setOcrText(savedPerson.person.ocrResult);
-      setTags(savedPerson.person.tags);
-      setLocation(savedPerson.person.location ?? null);
-      setEditingFilepath(savedFilepath);
-      setPhase("input");
-      return true;
-    }
-    const savedJournal = savedJournalRef.current;
-    if (savedJournal && savedFilepath) {
-      submitGenerationRef.current += 1;
-      setError(null);
-      setDegradedReason(null);
-      setEnrichNotice(null);
-      setEnrichPending(false);
-      setTranscript(savedJournal.transcript);
-      setText(savedJournal.notes);
-      setTags(savedJournal.tags);
-      setLocation(savedJournal.location);
-      setPlaces(savedJournal.places);
-      setEditingJournal({ date: savedJournal.date, id: savedJournal.id });
-      setPhase("input");
-      return true;
-    }
-    return false;
-  };
-
-  /** Enrich now / Re-enrich from the saved screen, for a raw Person note or
+  /** Enrich / Re-enrich from the saved screen, for a raw Person note or
    * Journal entry. Null when nothing raw is saved (the caller handles an Idea). */
   const reEnrichSavedRaw = (): Promise<void> | null => {
     const savedPerson = savedPersonRef.current;
@@ -427,9 +389,9 @@ export function useRawEntryFlows(deps: RawEntryFlowDeps) {
     //  - Edit landed MID-write: the form is intact, but the next Send must resume
     //    the entry being written (journalWriteRef/personWriteRef), or it writes a
     //    second copy.
-    //  - Edit landed during Enrich now, or an Edit-then-Send: the saved flow has
-    //    already CLEARED the form, so it is put back from what was saved — as
-    //    editSaved does — and pointed at that same entry/note.
+    //  - Edit landed during Enrich, or an Edit-then-Send: the saved flow has
+    //    already CLEARED the form, so it is put back from what was saved and
+    //    pointed at that same entry/note.
     // The form-is-empty test is what tells the two apart: a mid-write form holds
     // the user's words, and restoring over it would replace them with older ones.
     if (mode === "journal") {
@@ -479,9 +441,6 @@ export function useRawEntryFlows(deps: RawEntryFlowDeps) {
     personWriteRef.current = null;
   };
 
-  const hasSavedRaw = (): boolean =>
-    Boolean(savedPersonRef.current || savedJournalRef.current);
-
   return {
     editingJournal,
     setEditingJournal,
@@ -489,10 +448,8 @@ export function useRawEntryFlows(deps: RawEntryFlowDeps) {
     resubmitPersonEdit,
     saveJournalOffline,
     resubmitJournalEdit,
-    editSavedRaw,
     reEnrichSavedRaw,
     resumeRawEntryOnEdit,
     resetRawWrites,
-    hasSavedRaw,
   };
 }
