@@ -5,6 +5,11 @@
   ],
   "packageRules": [
     {
+      "description": "The markdown-it override feeds react-native-markdown-display (written against v10). Stay on 14.x; moving to 15 is a deliberate change that needs on-device rendering checks.",
+      "matchPackageNames": ["markdown-it"],
+      "allowedVersions": "<15"
+    },
+    {
       "description": "Keep the root metro-runtime pin aligned with Expo's Metro toolchain; update it manually in sync with Expo/Metro upgrades.",
       "matchManagers": ["npm"],
       "matchFileNames": ["package.json"],
