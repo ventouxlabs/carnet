@@ -284,6 +284,10 @@ first, and enriched when a provider is reachable.
       pending entries one by one.
 - [ ] **Person** offline → a raw note appears in `People/` (named from the first line of the card
       text); **Enrich now** / **Edit** work, and the enriched note no longer says `pending-enrich`.
+- [ ] With **Settings → Preview ideas before saving** ON, an **Idea** offline is saved as a raw
+      note in `Ideas/` (not queued invisibly) with **Enrich now** / **Edit**.
+- [ ] A journal day holding a pending entry shows the **pending** badge on Home and in Search;
+      it disappears once the last pending entry is enriched.
 - [ ] **Share** a link offline → saved at once; the banner says "you appear to be offline" (not
       "AI enrichment failed"), with **Re-enrich**.
 

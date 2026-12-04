@@ -79,12 +79,23 @@ re-enrichment of Journal (it would collapse the day). So the unit is the ENTRY:
 - Stale queue rows (left behind by Edit-then-Send / Enrich now) are skipped without a model
   call for Person (baseline bytes checked first) and Journal (entry looked up first); an old
   Idea/Note row still pays a model call before the existing baseline guard drops it.
-- `CaptureScreen.tsx` grew by roughly 500 lines (the Person/Journal raw-entry flows live in
-  it). The remaining state machine (saved/edit/resubmit refs) should move into a hook with its
-  own tests, as the earlier decompositions did — deliberately a separate change, not folded
-  into a behaviour change of this size.
-- Idea with "Preview before saving" on still falls back to the opaque queue offline.
-- The note index does not badge a journal day that has pending entries.
+- `CaptureScreen.tsx` is still over the 800-line norm (1,480 → 1,140 after the Person/Journal
+  flows moved to `lib/useRawEntryFlows.ts`). What remains is the Idea/Note saved-screen actions
+  and the `submit` state machine; they share about a dozen race-guard refs and call into that
+  hook, so splitting them further needs the shared refs lifted out first (otherwise two hooks
+  depend on each other) — a separate change.
+
+## Follow-ups completed after the first PR
+
+- **Idea with "Preview before saving" on** now saves a raw note offline (it used to fall back
+  to the opaque queue): the preview's offline failure continues down the save-first path, skips
+  a second doomed enrichment attempt, and offers Enrich now / Edit. A permanent failure still
+  keeps the text and shows its message.
+- **A journal day with pending entries is badged** on Home and Search: the note index reports
+  `pending-enrich` for a day file with a well-formed pending entry, and clears it when the last
+  one is enriched.
+- The offline Person/Journal flows moved out of `CaptureScreen.tsx` into
+  `lib/useRawEntryFlows.ts` — a verbatim relocation; the screen's tests were not changed.
 
 ## Acceptance
 
