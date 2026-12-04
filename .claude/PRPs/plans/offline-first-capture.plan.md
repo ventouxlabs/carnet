@@ -100,6 +100,30 @@ re-enrichment of Journal (it would collapse the day). So the unit is the ENTRY:
 - The offline Person/Journal flows moved out of `CaptureScreen.tsx` into
   `lib/useRawEntryFlows.ts` — a verbatim relocation; the screen's tests were not changed.
 
+## Device evidence (Pixel 10 Pro Fold, 2026-12-04, release build of #293 installed in place)
+
+Offline (airplane mode), local provider, against a throwaway vault, with a fake OpenAI-style
+provider tunnelled over `adb reverse` standing in for Relais so enrichment could land:
+
+- Journal / Person / Idea / Share offline saves; a second same-day Journal entry appended under
+  a `## HH:MM` heading; Edit rewrote the same entry (no duplicate).
+- Auto-drain enriched pending Journal entries and the Person note in place — no markers left,
+  tags merged, `created` kept, `status: pending-enrich` gone. Manual Enrich and ⋮ → Finish
+  enrichment on a journal day each made exactly one model call.
+- A REMOTE HTTPS provider (the OpenAI preset) with no network saved a raw note in about 6 s and
+  the banner named the provider.
+
+**Not demonstrated on a device — still open:**
+
+- The packet-DROPPING case (network up, provider silently unreachable) that the 4 s probe exists
+  for. An attempt with a TEST-NET address (`192.0.2.1`) did not reproduce it: from the app's
+  side that address was judged reachable (the capture reached the model check and reported "model
+  not configured"), so it was not a blackhole on that network. The probe's timeout path is covered
+  by unit tests only.
+- The owner's own remote gateway: the phone has OmniRoute set to "(no base URL set)", so nothing
+  of the owner's was exercised.
+- Syncthing / Obsidian rendering of a pending entry.
+
 ## Acceptance
 
 Automated: `verify:capture-flow` (includes the new suites). Device: the "Offline capture"
