@@ -2,6 +2,15 @@
 
 Status: in-progress
 
+
+## Status note 2026-12-14
+
+Tasks 1-10 merged in #222. Follow-ups #223 (B3 sanitizer hardening), #225, #226, #227 and
+#228 are merged; the four re-injection edge cases (`8ab464e`, `979e7f4`) landed in #228
+(`28a8032`). R6 (the `on*=` sanitizer false positive on prose such as `once = daily`) is
+fixed in #305. The only open item is the on-device verification (Task 9 Step 7); this plan
+stays `in-progress` until that has evidence.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 ## Revision 2026-09-27

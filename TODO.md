@@ -2,7 +2,7 @@
 
 Tracking deferred v0.3 scope and known issues.
 
-**Last reconciled against git history: 2026-10-11 (baseline `929de967`).** This file had drifted before (see
+**Last reconciled against git history: 2026-12-15 (baseline `0b70b76`, main after #314; last release v0.12.1 `ff75b9a`).** This file had drifted before (see
 prior reconciliation history in git blame) — items were listed as deferred after they had
 already shipped. When planning from it, re-verify anything you're about to act on (`git
 log --oneline --all | grep -i <topic>`, or look for the module it names); a stale
@@ -126,18 +126,22 @@ acceptance gates have evidence.
   connection. A fast reachability pre-flight (`enrichmentPreflight.ts`) ends the wait in
   seconds; Idea/Note/Person save a raw note first, Journal appends the raw entry to the day
   file between `carnet:pending` markers; each offers one optional **Enrich** button; Share says
-  "offline" instead of "failed". Plan: `.claude/PRPs/plans/offline-first-capture.plan.md`
-  (design, known limits). Automated coverage is in `verify:capture-flow`; device acceptance
-  is the "Offline capture" checklist in `docs/smoke-test.md`. Idea with "Preview before
-  saving" on also saves a raw note offline, and a journal day with pending entries is badged
-  on Home/Search. The saved screen offers one optional **Enrich** button (no Edit — open the
-  note to edit it). Still open: device evidence for the fast-fail probe against a REMOTE
-  gateway (everything on the phone so far used the local provider), and `CaptureScreen.tsx`
-  is still over the 800-line norm — see the plan's known limits.
-- [ ] **Long retrospective citation labels** (PR #219) — `citationLabel` in
+  "offline" instead of "failed". Idea with "Preview before saving" on also saves a raw note
+  offline, and a journal day with pending entries is badged on Home/Search. Plan (stays
+  `in-progress`): `.claude/PRPs/plans/offline-first-capture.plan.md`. Device evidence
+  2026-12-04 (Pixel 10 Pro Fold, airplane mode, local provider plus a REMOTE HTTPS preset with
+  no network, which saved raw in about 6 s). Since then closed by code and tests: the
+  packet-dropping path (`dispatcherBlackhole.test.ts`, #301, plus the `hostReachability` abort
+  case and `enrichmentPreflight` tests) and in-app hiding of pending markers
+  (`stripPendingMarkersForDisplay`, #310). **Unverified on device:** probe timing on a real
+  packet-dropping network (the TEST-NET attempt did not reproduce a blackhole); the owner's own
+  remote gateway (the phone has no OmniRoute base URL set); Syncthing carrying and Obsidian
+  rendering a pending entry. `CaptureScreen.tsx` is still over the 800-line norm (1,105 lines).
+- [ ] **Long retrospective citation labels** (PR #219, surrogate fix #306) — `citationLabel` in
   `lib/retrospective.ts` caps inline labels at 56 characters and removes terminal
-  punctuation while preserving the full title/URI and unabbreviated Sources list.
-  Automated coverage is present; long journal-title rendering and citation taps need
+  punctuation while preserving the full title/URI and unabbreviated Sources list. #306
+  stops the cap from cutting a surrogate pair (emoji/astral character) in half.
+  Automated coverage is present; long journal-title rendering and citation taps still need
   a fresh device check.
 - [ ] **Multi-vault support** (PR #219) — named profiles, non-destructive legacy
   migration, Settings profile management, scoped drafts/history/indexes, and pinned
@@ -186,8 +190,8 @@ acceptance gates have evidence.
   the exact places injection writes them (bare `../Photos/` embeds under the first H1 or
   at the top, a trailing `## Files` section of `[name](../Files/name)` links), so a line
   carrying the user's own words is never hidden from the model or the guard.
-  The four review-discovered re-injection edge cases are resolved locally in this
-  session branch (`8ab464e`, `979e7f4`; not yet merged): authored `## Files` prose is
+  The four review-discovered re-injection edge cases are merged (`8ab464e`, `979e7f4`,
+  squash-merged as #228, `28a8032`): authored `## Files` prose is
   preserved, CRLF headings are recognized without duplication, spaced/parenthesized
   filenames round-trip, and fenced H1/Files examples are not insertion anchors.
   Shared paired-link parsing excludes code/escaped examples and malformed or unsafe
@@ -206,6 +210,29 @@ acceptance gates have evidence.
   tag cards, Search, retrospective bodies) repair on read too, as does the Karakeep export
   (`deriveKarakeepExportFields`, so queued pending-sync retries are covered). Not covered:
   the Journal day-file leak.
+
+## Rich editor data safety (2026-12-14)
+
+The rich (tiptap/TenTap) editor re-serializes the whole body on save, which used to rewrite or
+delete constructs. State on main, all pinned by `markdownRoundTrip.test.ts` fixtures:
+
+- **Guarded — the note opens in the Markdown editor instead** (`richEditorGuard.ts`, #299
+  tables, #307 the rest): tables, raw HTML/comments, reference links, footnotes, HTML entities,
+  long/tilde fences (4+ backticks, `~~~`), non-canonical list indentation.
+- **Restored on an edited save** (`wysiwygRestore.ts`, only when the original provably had the
+  form, never inside code): bare URLs, `www` hosts, emails and autolinks (#312), the final
+  newline run (#312), `[[wikilinks]]` and `> [!callout]` markers (#314). The guard no longer
+  blocks notes for those.
+- **Unedited save never rewrites** (#311, `wysiwygBaseline.ts`): if the editor output still
+  matches its own baseline read, the original bytes are kept and the write is skipped. A
+  missing or timed-out baseline falls back to the previous behavior.
+- **Still blocked:** the guard list above. Nothing else is blocked.
+- **Cosmetic normalizations still applied on an edited save:** bullet marker (`*`/`+` to `-`),
+  emphasis marker, setext headings to ATX, `1)` lists to `1.`, `[X]` to `[x]`, loose lists
+  tightened, indented and tilde code blocks, underscore and `<` escaping.
+- **Device checks still owed:** the rich editor on the real TenTap WebView (all of the above is
+  tested against the serializer in node), dark/light preview blockquote/rule/code borders
+  (#302), a long-citation tap (#219/#306), and the offline device items above.
 
 ## SAF rewrite truncation — merged (#229, `929de967`), physical follow-ups open
 
@@ -244,9 +271,8 @@ stray text. Found on-device 2026-10-03; fixed by `patches/expo-file-system+19.0.
   `FileNotFoundException`/null retry to `"w"`, and security-error propagation without
   retry. Fallback began from empty documents on a nontruncating `"w"` provider, so
   shorter rewrites on nonempty `"w"`-only providers remain unverified.
-- [ ] **`"wt"` empties a file before a base64 decode fails** — harmless today (every
-  `writeBinaryBytes` caller writes a fresh file); decode before opening the stream if that
-  ever changes.
+- [x] **`"wt"` empties a file before a base64 decode fails** — fixed in #308: malformed
+  base64 is rejected before a binary write opens (and so truncates) the file.
 
 ## Security follow-ups (from the note-capture review, 2026-09-29) — resolved
 
@@ -367,9 +393,14 @@ Review round (independent code + security review, 2026-09-30):
   time.
 - [x] `79199c8` `appendJournal` creates under the `dir:` lock too (file → dir order).
 - [x] `aab5fc6` Oracle-checked fuzz for both modes; every reviewer repro is a named case.
-- [ ] **Custom Dataview inline prefixes** (decision 4, deferred) — only the defaults `=` and
-  `$=` are covered. A vault whose `.obsidian/plugins/dataview/data.json` sets other
-  `inlineQueryPrefix`/`inlineJsQueryPrefix` values is not protected.
+- [x] **Custom Dataview inline prefixes** (decision 4) — the sanitizer accepts custom
+  prefixes (#309) and Settings lets a vault declare them (#313, `inlineQueryPrefixes.ts`).
+  The prefixes are declared by hand in Settings; Carnet does not read the vault's
+  `.obsidian/plugins/dataview/data.json`. A vault that sets custom prefixes and does not
+  declare them is still unprotected. Not device-verified.
+- [x] **Sanitizer `on*=` false positive** (note-capture plan R6, #305) — plain prose such as
+  `once = daily` is no longer deleted by the `on*=` stripper; real handler attributes are
+  still neutralized (`enrichSanitize.security.test.ts`).
 - [x] **Dataview evaluates whole code BLOCKS too** — resolved by `4e3cde0` (see above).
   Dataview's default `inlineQueriesInCodeblocks: true` evaluates a code block whose
   trimmed text starts with `=` (or `$=` with `enableInlineDataviewJs`).
@@ -433,6 +464,9 @@ Review round (independent code + security review, 2026-09-30):
   from the original AES-GCM-via-`expo-crypto` sketch: `expo-crypto` ships no cipher at
   all, only digests/random bytes — `crypto-js` supplies the cipher (no native AES-GCM
   available), `expo-crypto` supplies entropy (Hermes exposes no `globalThis.crypto`).
+  `crypto-js` is deprecated upstream; the migration options (without breaking queued data)
+  are in `.claude/PRPs/plans/crypto-js-replacement.plan.md` (#304, `Status: draft` — a
+  proposal awaiting an owner decision, no code change).
 
 ## Deferred (carry-over from v0.1)
 

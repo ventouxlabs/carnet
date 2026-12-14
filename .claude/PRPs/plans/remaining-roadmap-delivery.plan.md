@@ -8,6 +8,22 @@ Status: in-progress
 implementation-ready iOS share-extension package. Local/offline inference stays
 with Relais; native in-app Gemma is explicitly not a feature.
 
+## Status 2026-12-14
+
+Implementation merged in #219 (Phases 1-5) and #220 (Android Auto Drive Inbox hardening);
+`docs/ios-share-extension.md` and `docs/android-auto-eligibility.md` are present. Every
+phase's device or physical gate is still open, so the plan stays `in-progress`.
+
+| Phase | Implementation | Open gate |
+|---|---|---|
+| 1 Retrospective citation labels | merged #219 (surrogate-safe cap #306) | long-title rendering and citation tap on device |
+| 2 Multi-vault | merged #219 | switching during a slow capture, on device |
+| 3 Vault-sync awareness | merged #219 | real Syncthing refresh on device |
+| 4 Business-card detection | merged #219 | camera/card detection on device |
+| 5 Person-journal linking | merged #219 | on-device check |
+| 6 Android Auto pilot | merged #219/#220 | Desktop Head Unit / car evidence |
+| 6 iOS share extension | preparation doc only | needs macOS/Xcode/Apple device; not shipped |
+
 ## Decisions and boundaries
 
 - **Relais is the local LLM backend.** Do not add a bundled native Gemma runtime,

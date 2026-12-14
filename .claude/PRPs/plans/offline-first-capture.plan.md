@@ -83,7 +83,7 @@ re-enrichment of Journal (it would collapse the day). So the unit is the ENTRY:
   call for Person (baseline bytes checked first) and Journal (entry looked up first); an old
   Idea/Note row still pays a model call before the existing baseline guard drops it.
 - `CaptureScreen.tsx` is still over the 800-line norm (1,480 → 1,140 after the Person/Journal
-  flows moved to `lib/useRawEntryFlows.ts`). What remains is the Idea/Note saved-screen actions
+  flows moved to `lib/useRawEntryFlows.ts`; 1,105 lines on main as of 2026-12-14 — `wc -l` it). What remains is the Idea/Note saved-screen actions
   and the `submit` state machine; they share about a dozen race-guard refs and call into that
   hook, so splitting them further needs the shared refs lifted out first (otherwise two hooks
   depend on each other) — a separate change.
@@ -113,19 +113,37 @@ provider tunnelled over `adb reverse` standing in for Relais so enrichment could
 - A REMOTE HTTPS provider (the OpenAI preset) with no network saved a raw note in about 6 s and
   the banner named the provider.
 
-**Not demonstrated on a device — still open:**
+## Closed by code and tests (2026-12-14)
 
-- The packet-DROPPING case (network up, provider silently unreachable) that the 4 s probe exists
-  for. An attempt with a TEST-NET address (`192.0.2.1`) did not reproduce it: from the app's
-  side that address was judged reachable (the capture reached the model check and reported "model
-  not configured"), so it was not a blackhole on that network. The probe's timeout path is covered
-  by unit tests only.
-- The owner's own remote gateway: the phone has OmniRoute set to "(no base URL set)", so nothing
-  of the owner's was exercised.
-- Syncthing / Obsidian rendering of a pending entry.
+No new device evidence was gathered for this update. The 2026-12-04 Pixel evidence above is
+unchanged. What changed is that two of the previously "unit tests only" gaps are now pinned
+in code:
+
+- **The packet-dropping path, end to end.** `dispatcherBlackhole.test.ts` (#301) drives
+  `withFallbackChain` against a provider that never answers and asserts the capture falls to
+  the fallback/queue path in probe time rather than the request timeout.
+  `hostReachability.test.ts` covers the probe's abort case ("returns false when the probe times
+  out"), and `enrichmentPreflight.test.ts` covers the skip rules (local provider, blank URL,
+  cleartext) and the positive/negative caching. This is simulated, not a real blackhole.
+- **In-app rendering of a pending entry.** `stripPendingMarkersForDisplay` (`journalPending.ts`,
+  tests in `journalPending.test.ts`; wired into the note preview and card excerpts in
+  `RecentDetailScreen.tsx` and `vault.ts`, #310) hides the `carnet:pending` marker comments in
+  Carnet's own preview and excerpts. The file on disk is untouched.
+
+## Unverified on device (still open)
+
+- The probe timing on a REAL packet-dropping network (network up, provider silently
+  unreachable). The 2026-12-04 TEST-NET (`192.0.2.1`) attempt did not reproduce a blackhole:
+  from the app's side that address was judged reachable, so it was not a blackhole on that
+  network.
+- The owner's own remote gateway: the phone has OmniRoute set to "(no base URL set)", so
+  nothing of the owner's was exercised. (The 2026-12-04 run did exercise a REMOTE HTTPS preset
+  with no network, which saved a raw note in about 6 s.)
+- Syncthing carrying, and Obsidian rendering, a pending entry.
 
 ## Acceptance
 
 Automated: `verify:capture-flow` (includes the new suites). Device: the "Offline capture"
-section of `docs/smoke-test.md`. This plan stays `in-progress` until that checklist has
-evidence from a real offline phone.
+section of `docs/smoke-test.md`. This plan stays `in-progress` (it was NOT moved to
+`completed/` on 2026-12-14) until the three items under "Unverified on device" have evidence
+from a real phone.
