@@ -19,7 +19,6 @@ export type RichEditorBlocker =
   | "callout"
   | "entity"
   | "long-fence"
-  | "bare-url"
   | "list-indent";
 
 // Every pattern below is linear-time: no nested or overlapping unbounded
@@ -39,18 +38,7 @@ const CALLOUT = /^(?:[ \t]*>)+[ \t]*\[![^\]\n]+\]/m;
 const ENTITY = /&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});/;
 /** A fence longer than three backticks, or any tilde fence (rewritten to ```). */
 const LONG_FENCE = /^[ \t]*(?:`{4,}|~{3,})/m;
-const URL_START = /(?:https?:\/\/|www\.)/gi;
-const EMAIL_TOKEN = /[\w.+-]@[\w-]+\.[A-Za-z]/;
 const LIST_ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])(?: |$)/;
-
-/** True for any URL that is not the destination of a `[text](url)` link. */
-function hasBareUrl(body: string): boolean {
-  URL_START.lastIndex = 0;
-  for (let m = URL_START.exec(body); m; m = URL_START.exec(body)) {
-    if (body.slice(Math.max(0, m.index - 2), m.index) !== "](") return true;
-  }
-  return body.split(/\s+/).some((t) => t.includes("@") && EMAIL_TOKEN.test(t));
-}
 
 /**
  * True when a list item is indented differently from what the editor writes
@@ -89,7 +77,6 @@ export function richEditorBlocker(markdown: string): RichEditorBlocker | null {
   if (CALLOUT.test(body)) return "callout";
   if (ENTITY.test(body)) return "entity";
   if (LONG_FENCE.test(body)) return "long-fence";
-  if (hasBareUrl(body)) return "bare-url";
   if (hasNonCanonicalListIndent(body)) return "list-indent";
   return null;
 }
