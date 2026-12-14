@@ -464,6 +464,26 @@ describe("SettingsScreen", () => {
     });
   });
 
+  describe("Dataview inline prefixes field", () => {
+    it("renders the persisted value and saves an edit as a parsed list", async () => {
+      getSettings.mockResolvedValue(baseSettings({ dataviewInlinePrefixes: ["dv:"] }));
+      renderScreen();
+
+      const field = (await screen.findByLabelText(
+        "Extra Dataview inline prefixes, comma-separated",
+      )) as HTMLInputElement;
+      expect(field.value).toBe("dv:");
+      fireEvent.change(field, { target: { value: "dv:, ~, bad one" } });
+      fireEvent.click(screen.getByText("Save"));
+
+      await waitFor(() =>
+        expect(saveSettings).toHaveBeenCalledWith(
+          expect.objectContaining({ dataviewInlinePrefixes: ["dv:", "~"] }),
+        ),
+      );
+    });
+  });
+
   describe("LLM provider section", () => {
     it("switching the active provider persists it", async () => {
       renderScreen();

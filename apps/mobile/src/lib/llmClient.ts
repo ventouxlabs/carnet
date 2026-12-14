@@ -102,6 +102,8 @@ export interface ProviderConfig extends VisionReadyConfig {
    * text a user sees in an error banner). Pre-stages Phase 2, where every
    * provider list entry has a label anyway. */
   label: string;
+  /** Extra Dataview inline-query prefixes to neutralize in replies. */
+  inlineQueryPrefixes?: readonly string[];
 }
 
 /** Default base URL for a loopback/LAN deployment (e.g. Relais) when the
@@ -349,6 +351,7 @@ export async function enrichIdea(
     config.label,
     resolveEnrichmentTimeoutMs(config.baseUrl),
     config.allowInsecureTransport ?? false,
+    { inlineQueryPrefixes: config.inlineQueryPrefixes },
   );
 }
 
@@ -376,6 +379,7 @@ export async function enrichNote(
     config.label,
     resolveEnrichmentTimeoutMs(config.baseUrl),
     config.allowInsecureTransport ?? false,
+    { inlineQueryPrefixes: config.inlineQueryPrefixes },
   );
 }
 
@@ -403,6 +407,7 @@ export async function enrichJournal(
     config.label,
     resolveEnrichmentTimeoutMs(config.baseUrl),
     config.allowInsecureTransport ?? false,
+    { inlineQueryPrefixes: config.inlineQueryPrefixes },
   );
 }
 
@@ -430,6 +435,7 @@ export async function enrichPerson(
     config.label,
     resolveEnrichmentTimeoutMs(config.baseUrl),
     config.allowInsecureTransport ?? false,
+    { inlineQueryPrefixes: config.inlineQueryPrefixes },
   );
 }
 
@@ -484,6 +490,7 @@ export async function enrichSharedImage(
     config.label,
     resolveEnrichmentTimeoutMs(config.baseUrl),
     config.allowInsecureTransport ?? false,
+    { inlineQueryPrefixes: config.inlineQueryPrefixes },
   );
 }
 
@@ -688,6 +695,7 @@ export async function enrichSharedLink(
     config.label,
     resolveEnrichmentTimeoutMs(config.baseUrl),
     config.allowInsecureTransport ?? false,
+    { inlineQueryPrefixes: config.inlineQueryPrefixes },
   );
 }
 
@@ -710,6 +718,7 @@ export async function promoteIdea(
     config.label,
     resolveEnrichmentTimeoutMs(config.baseUrl),
     config.allowInsecureTransport ?? false,
+    { inlineQueryPrefixes: config.inlineQueryPrefixes },
   );
 }
 
@@ -746,6 +755,7 @@ export async function enhanceProse(
     config.label,
     ENHANCE_TIMEOUT_MS,
     config.allowInsecureTransport ?? false,
+    { inlineQueryPrefixes: config.inlineQueryPrefixes },
   );
 }
 
@@ -776,6 +786,7 @@ export async function askRetrospective(
     config.label,
     ENHANCE_TIMEOUT_MS,
     config.allowInsecureTransport ?? false,
+    { inlineQueryPrefixes: config.inlineQueryPrefixes },
   );
 }
 

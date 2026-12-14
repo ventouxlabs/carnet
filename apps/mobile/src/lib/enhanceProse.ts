@@ -262,6 +262,7 @@ export async function enhanceNoteProse(input: {
     // split that `---` block off as frontmatter instead of defusing it.
     const cleaned = sanitizeReplyBody(
       stripCitationMarkers(outcome.result.markdown.trim()).trim(),
+      { inlineQueryPrefixes: outcome.inlineQueryPrefixes },
     ).trim();
     if (!cleaned) {
       throw new Error("The model returned nothing — the note was left unchanged.");

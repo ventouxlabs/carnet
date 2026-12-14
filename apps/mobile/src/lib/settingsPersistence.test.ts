@@ -33,6 +33,7 @@ const baseForm: FormState = {
   persistentNotificationEnabled: true,
   autoTranscribeOnSave: false,
   useExistingTagsForAutoTag: true,
+  dataviewPrefixesText: "",
   richEditorEnabled: true,
   previewBeforeSave: false,
   captureFolderPath: "",

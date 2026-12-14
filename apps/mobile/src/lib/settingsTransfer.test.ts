@@ -60,6 +60,17 @@ describe("settings transfer", () => {
     expect(imported.useExistingTagsForAutoTag).toBe(false);
   });
 
+  it("round-trips dataviewInlinePrefixes and accepts an export without the field", () => {
+    const raw = serializeSettingsTransfer(
+      settings({ dataviewInlinePrefixes: ["dv:", "bad prefix"] }),
+      "light",
+    );
+    expect(parseSettingsTransfer(raw).dataviewInlinePrefixes).toEqual(["dv:"]);
+    const parsed = JSON.parse(raw) as { settings: Record<string, unknown> };
+    delete parsed.settings.dataviewInlinePrefixes;
+    expect(parseSettingsTransfer(JSON.stringify(parsed)).dataviewInlinePrefixes).toEqual([]);
+  });
+
   it("accepts an export written before useExistingTagsForAutoTag existed", () => {
     // v0.11.0 and earlier exported no such field. The validator must treat it
     // as optional and default it to true, not refuse the whole import — see

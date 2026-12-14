@@ -727,6 +727,20 @@ export default function SettingsScreen() {
           of adding "development" alongside it. It can still create a new tag
           when nothing fits.
         </HelperText>
+        <TextInput
+          {...caretProps(theme)}
+          label="Extra Dataview inline prefixes, comma-separated"
+          accessibilityLabel="Extra Dataview inline prefixes, comma-separated"
+          mode="outlined"
+          autoCapitalize="none"
+          autoCorrect={false}
+          value={form.dataviewPrefixesText}
+          onChangeText={(v) => update({ dataviewPrefixesText: v })}
+        />
+        <HelperText type="info" visible>
+          Only if your vault sets a custom Dataview inline prefix (e.g. dv:).
+          "=" and "$=" are always covered.
+        </HelperText>
       </View>
 
       <View style={styles.notificationSection}>

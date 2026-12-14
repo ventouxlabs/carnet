@@ -5,6 +5,7 @@
  * SecureStore-backed API-key fields in its in-memory Settings type, whereas a
  * transfer file must be safe to share and therefore never serializes them.
  */
+import { sanitizeCustomPrefixes } from "./inlineQueryPrefixes";
 import type { Settings } from "./settings";
 import type { ThemePreference } from "./themePreference";
 import {
@@ -34,6 +35,8 @@ export interface SettingsTransfer {
      * Always WRITTEN by this version; only ever absent when READING an old
      * file, where parseSettingsTransfer defaults it to true. */
     useExistingTagsForAutoTag?: boolean;
+    /** Optional for the same reason: exports before this field must still import. */
+    dataviewInlinePrefixes?: string[];
     richEditorEnabled: boolean;
     previewBeforeSave: boolean;
     captureFolderPath: string;
@@ -62,6 +65,7 @@ export function serializeSettingsTransfer(
       persistentNotificationEnabled: settings.persistentNotificationEnabled,
       autoTranscribeOnSave: settings.autoTranscribeOnSave,
       useExistingTagsForAutoTag: settings.useExistingTagsForAutoTag,
+      dataviewInlinePrefixes: sanitizeCustomPrefixes(settings.dataviewInlinePrefixes),
       richEditorEnabled: settings.richEditorEnabled,
       previewBeforeSave: settings.previewBeforeSave,
       captureFolderPath: settings.captureFolderPath,
@@ -119,6 +123,9 @@ export function parseSettingsTransfer(raw: string): ImportedSettings {
     persistentNotificationEnabled: false,
     autoTranscribeOnSave: settings.autoTranscribeOnSave,
     useExistingTagsForAutoTag: settings.useExistingTagsForAutoTag ?? true,
+    // Invalid entries are dropped, not rejected: a bad prefix must not make
+    // the whole export unimportable.
+    dataviewInlinePrefixes: sanitizeCustomPrefixes(settings.dataviewInlinePrefixes),
     richEditorEnabled: settings.richEditorEnabled,
     previewBeforeSave: settings.previewBeforeSave,
     // SAF grants are package-scoped and therefore invalid in a new app.
@@ -205,6 +212,8 @@ function isValidSettingsShape(value: Record<string, unknown>): value is Imported
     typeof value.autoTranscribeOnSave === "boolean" &&
     (value.useExistingTagsForAutoTag === undefined ||
       typeof value.useExistingTagsForAutoTag === "boolean") &&
+    (value.dataviewInlinePrefixes === undefined ||
+      Array.isArray(value.dataviewInlinePrefixes)) &&
     typeof value.richEditorEnabled === "boolean" &&
     typeof value.previewBeforeSave === "boolean" &&
     typeof value.captureFolderPath === "string" &&
