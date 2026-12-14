@@ -28,6 +28,7 @@ import {
   type FormatKind,
   type Sel,
 } from "./markdownEdit";
+import { hasMarkdownTable } from "./markdownTable";
 import { updateCaptureTitle } from "./storage";
 import { getTagIndex, invalidateNoteIndex, tagsForNote } from "./vault";
 import { pickAndWriteVaultImage } from "./vaultImageInsert";
@@ -54,6 +55,10 @@ export interface UseNoteEditSessionArgs {
 
 export interface NoteEditSession {
   editMode: boolean;
+  /** The editor in use: the setting, minus notes the rich editor would damage. */
+  richEditing: boolean;
+  /** True when a table forced this session into the markdown editor. */
+  tableFallback: boolean;
   /** True iff the user is editing AND has something worth discarding. */
   isDirty: boolean;
   editError: string | null;
@@ -104,6 +109,8 @@ export function useNoteEditSession({
   onBodyChange,
 }: UseNoteEditSessionArgs): NoteEditSession {
   const [editMode, setEditMode] = useState(false);
+  const tableFallback = richEditorEnabled && hasMarkdownTable(body);
+  const richEditing = richEditorEnabled && !tableFallback;
   const [draft, setDraft] = useState<string>("");
   const [editError, setEditError] = useState<string | null>(null);
   const [discardVisible, setDiscardVisible] = useState(false);
@@ -161,11 +168,11 @@ export function useNoteEditSession({
   // keystroke would cost a bridge round-trip each time, so we conservatively
   // treat any rich-editor session as dirty — the discard prompt may appear with
   // no real change, but edits are never silently lost.
-  const isDirty = editMode && (richEditorEnabled ? true : draft !== body);
+  const isDirty = editMode && (richEditing ? true : draft !== body);
 
   const enterEdit = useCallback(() => {
     setEditError(null);
-    if (richEditorEnabled) {
+    if (richEditing) {
       // Split frontmatter off and stash it; the editor only ever sees the body,
       // and the header is reattached byte-exact on save (splitFrontmatter docs).
       const { header, body: noteBody } = splitFrontmatter(body);
@@ -182,7 +189,7 @@ export function useNoteEditSession({
       setPreview(false);
     }
     setEditMode(true);
-  }, [body, richEditorEnabled]);
+  }, [body, richEditing]);
 
   const exitEdit = useCallback(() => {
     setEditMode(false);
@@ -402,6 +409,8 @@ export function useNoteEditSession({
 
   return {
     editMode,
+    richEditing,
+    tableFallback,
     isDirty,
     editError,
     setEditError,

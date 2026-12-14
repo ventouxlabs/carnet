@@ -61,3 +61,25 @@ describe("deriveTitle", () => {
     expect(deriveTitle("\n\nbody after a blank first line")).toBe("");
   });
 });
+
+describe("deriveTitle with frontmatter", () => {
+  it("reads the first body line of a raw note with no H1", () => {
+    expect(deriveTitle("---\nstatus: pending-enrich\n---\nBuy milk\nmore")).toBe("Buy milk");
+  });
+
+  it("skips blank lines and CRLF endings after the header", () => {
+    expect(deriveTitle("---\r\ncreated: x\r\n---\r\n\r\nBuy milk\r\n")).toBe("Buy milk");
+  });
+
+  it("ignores a YAML comment that looks like an H1", () => {
+    expect(deriveTitle("---\n# not a title\n---\nBody line")).toBe("Body line");
+  });
+
+  it("returns an empty string for a header-only note", () => {
+    expect(deriveTitle("---\nstatus: pending-enrich\n---\n")).toBe("");
+  });
+
+  it("leaves an unclosed leading rule alone", () => {
+    expect(deriveTitle("---\nno closing fence")).toBe("---");
+  });
+});

@@ -664,7 +664,7 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
 
   // Rich (WYSIWYG) editing takes the whole screen so TenTap's formatting toolbar
   // can dock above the keyboard.
-  if (edit.editMode && richEditorEnabled) {
+  if (edit.editMode && edit.richEditing) {
     return (
         <RichNoteEditor
         theme={theme}
@@ -739,14 +739,15 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
             onCaretReleased={edit.clearForceSelection}
             preview={edit.preview}
             onTogglePreview={edit.togglePreview}
-            showPreviewToggle={!richEditorEnabled}
+            showPreviewToggle={!edit.richEditing}
+            tableFallback={edit.tableFallback}
             saving={edit.saving}
             saveDisabled={!edit.isDirty}
             onFormat={edit.applyFmt}
             onInsertImage={() => void edit.insertImage()}
             onCancel={edit.cancelEdit}
             onSave={() =>
-              void (richEditorEnabled
+              void (edit.richEditing
                 ? edit.handleSaveWysiwyg()
                 : edit.handleSaveEdit())
             }
