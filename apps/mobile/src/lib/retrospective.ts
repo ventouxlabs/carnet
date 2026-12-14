@@ -96,6 +96,9 @@ const normalizeTitle = (s: string): string => s.trim().toLowerCase();
  * accessibility service, and saved Sources section. */
 export const MAX_CITATION_LABEL_CHARS = 56;
 
+const ZWJ = "\u200d";
+const CLUSTER_CONTINUATION = /^[\p{M}\u200d\u{1F3FB}-\u{1F3FF}]$/u;
+
 /**
  * Produce a compact inline citation label without changing its identity.
  * Prefer a word boundary, but never emit an empty label for a single long
@@ -105,11 +108,17 @@ export const MAX_CITATION_LABEL_CHARS = 56;
 export function citationLabel(title: string, limit = MAX_CITATION_LABEL_CHARS): string {
   const withoutTerminalPunctuation = title.trim().replace(/[.!?…]+$/u, "").trimEnd();
   const display = withoutTerminalPunctuation || title.trim();
-  if (display.length <= limit) return display;
+  // Count and cut by code point, never UTF-16 unit, so an astral character
+  // (emoji, CJK extension) is never split into a lone surrogate.
+  const cps = Array.from(display);
+  if (cps.length <= limit) return display;
 
-  const boundary = display.lastIndexOf(" ", limit);
-  const end = boundary > 0 ? boundary : limit;
-  return `${display.slice(0, end).trimEnd()}…`;
+  const boundary = cps.lastIndexOf(" ", limit);
+  let end = boundary > 0 ? boundary : limit;
+  // Don't separate a base character from what attaches to it: combining
+  // marks, variation selectors, skin-tone modifiers, and ZWJ sequences.
+  while (end > 1 && (CLUSTER_CONTINUATION.test(cps[end]) || cps[end - 1] === ZWJ)) end--;
+  return `${cps.slice(0, end).join("").trimEnd()}…`;
 }
 
 /**
