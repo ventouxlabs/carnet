@@ -11,6 +11,7 @@ const THEME = {
     surfaceVariant: "#SURFACE_VARIANT",
     onSurfaceVariant: "#ON_SURFACE_VARIANT",
     primary: "#PRIMARY",
+    outline: "#OUTLINE",
   },
 } as unknown as MD3Theme;
 
@@ -52,5 +53,24 @@ describe("markdownStyle", () => {
     expect(s.body.lineHeight).toBe(22);
     expect(s.bullet_list.marginTop).toBe(6);
     expect(s.ordered_list.marginTop).toBe(6);
+  });
+
+  it("themes blockquote, hr, table and code borders from surfaceVariant/outline", () => {
+    const s = markdownStyle(THEME);
+    expect(s.blockquote.backgroundColor).toBe("#SURFACE_VARIANT");
+    expect(s.blockquote.borderColor).toBe("#OUTLINE");
+    expect(s.hr.backgroundColor).toBe("#OUTLINE");
+    for (const rule of [s.table, s.tr, s.th, s.td, s.code_inline, s.code_block, s.fence]) {
+      expect(rule.borderColor).toBe("#OUTLINE");
+    }
+  });
+
+  it("hardcodes no hex colour anywhere in the style map", () => {
+    const hex = /^#[0-9a-f]{3,8}$/i;
+    const walk = (v: unknown): void => {
+      if (typeof v === "string") expect(v).not.toMatch(hex);
+      else if (v && typeof v === "object") Object.values(v).forEach(walk);
+    };
+    walk(markdownStyle(THEME));
   });
 });
