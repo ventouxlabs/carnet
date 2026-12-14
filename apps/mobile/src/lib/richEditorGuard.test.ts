@@ -16,10 +16,6 @@ const BLOCKED: [string, string, RichEditorBlocker][] = [
   ["nbsp entity", "a&nbsp;b\n", "entity"],
   ["copy entity", "&copy; 2026\n", "entity"],
   ["4-backtick fence", "````\n```\ninner\n```\n````\n", "long-fence"],
-  ["bare https", "see https://x.y\n", "bare-url"],
-  ["bare www", "see www.x.y\n", "bare-url"],
-  ["email", "mail me@x.org\n", "bare-url"],
-  ["autolink", "see <https://x.y>\n", "bare-url"],
   ["4-space nested", "- a\n    - b\n", "list-indent"],
   ["tab nested", "- a\n\t- b\n", "list-indent"],
 ];
@@ -52,8 +48,10 @@ describe("richEditorBlocker", () => {
     expect(richEditorBlocker("---\nsource: https://a.b\n---\n# T\n")).toBeNull();
   });
 
-  it("still blocks a body URL after frontmatter", () => {
-    expect(richEditorBlocker("---\nt: 1\n---\nhttps://a.b\n")).toBe("bare-url");
+  it("no longer blocks bare URLs, www hosts, emails or autolinks", () => {
+    for (const md of ["see https://x.y\n", "see www.x.y\n", "mail me@x.org\n", "see <https://x.y>\n"]) {
+      expect(richEditorBlocker(md), md).toBeNull();
+    }
   });
 
   it("stays fast on pathological input", () => {

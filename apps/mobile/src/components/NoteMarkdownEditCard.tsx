@@ -25,8 +25,6 @@ const FALLBACK_NOTICE: Record<RichEditorBlocker, string> = {
     "This note has HTML entities, which the rich text editor would rewrite. Editing as Markdown instead.",
   "long-fence":
     "This note has a nested or tilde code fence, which the rich text editor would rewrite. Editing as Markdown instead.",
-  "bare-url":
-    "This note has bare links, which the rich text editor would rewrite. Editing as Markdown instead.",
   "list-indent":
     "This note has list indentation the rich text editor would change. Editing as Markdown instead.",
 };

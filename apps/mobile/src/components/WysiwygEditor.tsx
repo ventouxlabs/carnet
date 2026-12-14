@@ -12,6 +12,7 @@ import {
   restoreImagesFromEditor,
 } from '../lib/editorImages';
 import { resolveEditedBody } from '../lib/wysiwygBaseline';
+import { restoreFromOriginal } from '../lib/wysiwygRestore';
 import { resolvePhotoDataUri } from '../lib/photoDataUri';
 import type { Root } from '../lib/vaultRoot';
 
@@ -272,7 +273,11 @@ export const WysiwygEditor = forwardRef<WysiwygEditorRef, WysiwygEditorProps>(
               'Could not confirm the note loaded into the editor — not saving, to avoid blanking it. Reopen and try again.',
             );
           }
-          return resolveEditedBody({ seed: value, baseline: baselineRef.current, edited: restored });
+          // The baseline comparison must see the editor's raw output, so resolve
+          // first; only a genuinely edited body gets bare URLs / the final
+          // newline restored from the original.
+          const resolved = resolveEditedBody({ seed: value, baseline: baselineRef.current, edited: restored });
+          return resolved === value ? resolved : restoreFromOriginal(value, resolved);
         },
         insertImage: (rel, dataUri) => {
           if (dataUri) {

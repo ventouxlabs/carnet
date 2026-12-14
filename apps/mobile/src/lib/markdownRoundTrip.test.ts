@@ -13,6 +13,7 @@
 //
 // Runs headless in jsdom with the ProseMirror layout-API shims tiptap needs.
 
+import { restoreFromOriginal } from './wysiwygRestore';
 import { describe, it, expect } from 'vitest';
 import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
@@ -221,6 +222,13 @@ describe('markdown round-trip fidelity (WYSIWYG Phase 2 gate)', () => {
       }
     });
 
+    it('restoreFromOriginal reproduces bare URL, www, email and autolink fixtures', () => {
+      for (const k of ['bare url', 'bare www', 'bare email', 'autolink']) {
+        const f = CORPUS[k];
+        expect(restoreFromOriginal(f, roundTrip(f)), k).toBe(f);
+      }
+    });
+
     it('an edit that differs from the baseline is returned as-is', () => {
       const f = '* a\n';
       const edited = roundTrip('* a\n* b\n');
@@ -229,7 +237,7 @@ describe('markdown round-trip fidelity (WYSIWYG Phase 2 gate)', () => {
 
     it('every fixture is either blocked or round-trips unchanged', () => {
       for (const [name, md] of Object.entries(CORPUS)) {
-        const safe = richEditorBlocker(md) === null && roundTrip(md).trimEnd() === md.trimEnd();
+        const safe = richEditorBlocker(md) === null && restoreFromOriginal(md, roundTrip(md)).trimEnd() === md.trimEnd();
         const blocked = richEditorBlocker(md) !== null;
         expect(blocked || safe, name).toBe(true);
       }
