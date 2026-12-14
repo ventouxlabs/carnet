@@ -21,6 +21,7 @@ import TaskItem from '@tiptap/extension-task-item';
 import Image from '@tiptap/extension-image';
 import { Markdown } from '@tiptap/markdown';
 import { richEditorBlocker } from './richEditorGuard';
+import { resolveEditedBody } from './wysiwygBaseline';
 
 // ── ProseMirror layout-API shims (jsdom doesn't implement these) ──────────────
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -209,6 +210,21 @@ describe('markdown round-trip fidelity (WYSIWYG Phase 2 gate)', () => {
       expect(roundTrip(CORPUS['wikilink']).trimEnd()).not.toBe(CORPUS['wikilink'].trimEnd());
       expect(roundTrip(CORPUS['footnote'])).not.toContain('[^1]: note');
       expect(roundTrip(CORPUS['callout'])).not.toContain('> [!note]');
+    });
+
+    it('an unedited open+save returns the seed for every non-blocked fixture', () => {
+      const fixtures = [...Object.values(CORPUS), '* a\n+ b\n', '_it_ and a_b\n', '***\n', '1 < 2\n', 'Title\n=====\n', '- [X] done\n'];
+      for (const f of fixtures) {
+        if (richEditorBlocker(f) !== null) continue;
+        const rt = roundTrip(f);
+        expect(resolveEditedBody({ seed: f, baseline: rt, edited: rt }), f).toBe(f);
+      }
+    });
+
+    it('an edit that differs from the baseline is returned as-is', () => {
+      const f = '* a\n';
+      const edited = roundTrip('* a\n* b\n');
+      expect(resolveEditedBody({ seed: f, baseline: roundTrip(f), edited })).toBe(edited);
     });
 
     it('every fixture is either blocked or round-trips unchanged', () => {
