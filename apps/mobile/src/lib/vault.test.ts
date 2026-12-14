@@ -865,6 +865,14 @@ describe("a journal day file with entries awaiting enrichment", () => {
     expect(index.notes[0].status).toBe("pending-enrich");
   });
 
+  it("keeps the marker comments out of the excerpt but still reports pending", async () => {
+    addNote("file:///v/Journal/2026-12-04.md", "Journal", PENDING_DAY);
+    const index = await buildNoteIndex();
+    expect(index.notes[0].excerpt).not.toContain("carnet:pending");
+    expect(index.notes[0].excerpt).toContain("call the dentist");
+    expect(index.notes[0].status).toBe("pending-enrich");
+  });
+
   it("carries no badge once every entry is enriched", async () => {
     addNote("file:///v/Journal/2026-12-04.md", "Journal", ENRICHED_DAY);
     const index = await buildNoteIndex();

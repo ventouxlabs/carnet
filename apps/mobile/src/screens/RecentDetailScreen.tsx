@@ -79,7 +79,7 @@ import {
   isReEnrichableMode,
   reEnrichNoteInPlace,
 } from "../lib/finishEnrichment";
-import { hasPendingEntries } from "../lib/journalPending";
+import { hasPendingEntries, stripPendingMarkersForDisplay } from "../lib/journalPending";
 import { finishAllPendingJournalEntries } from "../lib/journalRawEntry";
 import { enhanceNoteProse } from "../lib/enhanceProse";
 import { attachPhotoToNote } from "../lib/attachPhotoToNote";
@@ -631,9 +631,9 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
   // then strip only Audio + non-image File links (rendered by the player /
   // files card). Image embeds STAY so they render inline in the prose via the
   // custom markdown image rule (markdownRules).
-  const renderBody = stripPairedBinaryLinks(stripFrontmatter(body), {
-    keepImages: true,
-  });
+  const renderBody = stripPendingMarkersForDisplay(
+    stripPairedBinaryLinks(stripFrontmatter(body), { keepImages: true }),
+  );
   const fileAttachments = attachments.filter((a) => !a.mime.startsWith("image/"));
   const noteTags = tagsForNote(body);
   // One banner slot: the most actionable issue wins instead of five banners

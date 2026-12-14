@@ -9,6 +9,7 @@ import {
   pendingBlock,
   replacePendingEntry,
   setPendingEntryText,
+  stripPendingMarkersForDisplay,
 } from "./journalPending";
 
 const A = "k3x9a-q7w2";
@@ -245,5 +246,29 @@ describe("round trip (randomized)", () => {
       const out = replacePendingEntry(md, id, "REPLACED") as string;
       expect(out, `case ${i}`).toBe(`${head}\n${"REPLACED"}\n${tail}`);
     }
+  });
+});
+
+describe("stripPendingMarkersForDisplay", () => {
+  it("removes both markers of a pair and keeps the entry text", () => {
+    expect(stripPendingMarkersForDisplay(pendingBlock(A, "my words"))).toBe("my words\n");
+  });
+
+  it("strips two pending entries in one day", () => {
+    const md = `## 1\n\n${pendingBlock(A, "one")}\n\n## 2\n\n${pendingBlock(B, "two")}\n`;
+    const out = stripPendingMarkersForDisplay(md);
+    expect(out).not.toContain("carnet:pending");
+    expect(out).toContain("one");
+    expect(out).toContain("two");
+  });
+
+  it("returns text without markers unchanged", () => {
+    const md = "# Title\n\nplain <!-- other comment --> text\n";
+    expect(stripPendingMarkersForDisplay(md)).toBe(md);
+  });
+
+  it("leaves a defused lookalike alone", () => {
+    const text = defuseMarkerLookalikes("<!-- carnet:pending id=abc-1 -->");
+    expect(stripPendingMarkersForDisplay(text)).toBe(text);
   });
 });

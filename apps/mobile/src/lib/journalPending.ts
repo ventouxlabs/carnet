@@ -71,6 +71,21 @@ export function defuseMarkerLookalikes(text: string): string {
   return text.replace(/<!--(\s*\/?\s*carnet:pending)/gi, "<!-​-$1");
 }
 
+/** Opening or closing marker for any well-formed id, plus the newline when the
+ * marker sits alone on its line. Defused lookalikes never match (the zero-width
+ * space breaks `<!--`). */
+const ANY_MARKER_LINE_RE =
+  /^[ \t]*<!-- \/?carnet:pending id=[a-z0-9]+(?:-[a-z0-9]+)* -->[ \t]*(?:\r?\n|$)|<!-- \/?carnet:pending id=[a-z0-9]+(?:-[a-z0-9]+)* -->/gm;
+
+/**
+ * Display-only: drop the pending-entry marker comments (the renderer has HTML
+ * off, so they would show as literal text) and keep the entry text. Never feed
+ * the result back into a write path.
+ */
+export function stripPendingMarkersForDisplay(markdown: string): string {
+  return markdown.replace(ANY_MARKER_LINE_RE, "");
+}
+
 /** The marker-wrapped block for one raw entry. `text` is trimmed: the markers,
  * not stray blank lines, carry the entry's extent. */
 export function pendingBlock(id: string, text: string): string {
