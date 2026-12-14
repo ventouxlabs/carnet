@@ -29,7 +29,7 @@ import {
 // Read-only readers repair v0.3.0–v0.11.0 notes (embeds above frontmatter) so
 // tags/dates/bodies are not misread; write paths keep raw bytes as baseline.
 import { repairEmbedsAboveFrontmatter } from "./legacyEmbedRepair";
-import { hasPendingEntries } from "./journalPending";
+import { hasPendingEntries, stripPendingMarkersForDisplay } from "./journalPending";
 import { listNoteFiles, listNoteFilesInRoot, readNote, type NoteFileRef } from "./writer";
 import { resolveContextRoot, type Root } from "./vaultRoot";
 import { parentSegment, subdirForUri, type NoteSubdir } from "./noteSubdirs";
@@ -236,7 +236,7 @@ function subdirForMode(mode: CaptureMode): NoteSubdir {
  * STARTS with a photo otherwise shows raw `![](../Photos/…)` markdown as its
  * card excerpt), and whitespace collapsed to single spaces. */
 function makeExcerpt(markdown: string): string {
-  const body = stripFrontmatter(markdown)
+  const body = stripPendingMarkersForDisplay(stripFrontmatter(markdown))
     .replace(/^\s*#\s+.*(?:\n|$)/, "")
     // Image embeds (`![alt](target)`) vanish; plain links keep their label.
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")

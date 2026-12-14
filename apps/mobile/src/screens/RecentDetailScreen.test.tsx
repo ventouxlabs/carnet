@@ -811,6 +811,14 @@ describe("RecentDetailScreen — re-enrich family", () => {
       expect(screen.queryByText("Re-enrich")).toBeNull();
     });
 
+    it("does not render the marker comments as text", async () => {
+      vi.mocked(readNote).mockResolvedValue(PENDING_DAY);
+      renderScreen(JOURNAL_ENTRY);
+      await screen.findByText(/Hello body text\./);
+      expect(await screen.findByText(/call the dentist/)).toBeTruthy();
+      expect(screen.queryByText(/carnet:pending/)).toBeNull();
+    });
+
     it("does not offer it once every entry is enriched", async () => {
       vi.mocked(readNote).mockResolvedValue(ENRICHED_DAY);
       const { navigation } = renderScreen(JOURNAL_ENTRY);
