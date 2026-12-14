@@ -127,6 +127,25 @@ describe("citationLabel", () => {
       `${"é".repeat(MAX_CITATION_LABEL_CHARS)}…`,
     );
   });
+  it("never leaves an unpaired surrogate when cutting astral characters", () => {
+    const label = citationLabel("a" + "\u{1F600}".repeat(MAX_CITATION_LABEL_CHARS + 20));
+    expect(label).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+    expect(label.endsWith("…")).toBe(true);
+  });
+
+  it("does not end on a bare combining mark", () => {
+    const title = "x".repeat(MAX_CITATION_LABEL_CHARS - 1) + "e\u0301" + "y".repeat(10);
+    const label = citationLabel(title);
+    expect(label).toBe("x".repeat(MAX_CITATION_LABEL_CHARS - 1) + "…");
+  });
+
+  it("does not split a ZWJ sequence", () => {
+    const fam = "\u{1F468}\u200D\u{1F469}";
+    const label = citationLabel("x".repeat(MAX_CITATION_LABEL_CHARS - 1) + fam + "z".repeat(5));
+    expect(label).not.toMatch(/\u200d…$/);
+    expect(label).not.toContain("\u{1F468}");
+  });
+
 });
 
 describe("buildSynthesisNote", () => {
