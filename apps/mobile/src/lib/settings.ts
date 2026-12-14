@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
+import { sanitizeCustomPrefixes } from "./inlineQueryPrefixes";
 import {
   buildDefaultProviders,
   isValidProviderList,
@@ -158,6 +159,10 @@ export interface Settings {
    * best-effort and costs nothing when no note index is cached yet. Turn off
    * to get the pre-v0.12 behavior of tagging purely from content. */
   useExistingTagsForAutoTag: boolean;
+  /** Extra Dataview inline-query prefixes the vault configured (beyond `=` and
+   * `$=`), neutralized in model replies. A setting, not a vault read: the
+   * granted folder rarely holds `.obsidian`. Validated on load. */
+  dataviewInlinePrefixes?: string[];
   /** When true, RecentDetail note editing uses the experimental WYSIWYG (TenTap)
    * editor instead of the markdown TextInput + toolbar. Default false — off
    * until on-device round-trip fidelity is signed off. */
@@ -202,6 +207,7 @@ interface PersistedSettings {
   persistentNotificationEnabled: boolean;
   autoTranscribeOnSave: boolean;
   useExistingTagsForAutoTag: boolean;
+  dataviewInlinePrefixes: string[];
   richEditorEnabled: boolean;
   previewBeforeSave: boolean;
   vaultProfiles: VaultProfile[];
@@ -240,6 +246,7 @@ const DEFAULT_PERSISTED: PersistedSettings = {
   persistentNotificationEnabled: false,
   autoTranscribeOnSave: false,
   useExistingTagsForAutoTag: true,
+  dataviewInlinePrefixes: [],
   richEditorEnabled: true,
   previewBeforeSave: false,
   vaultProfiles: [defaultVaultProfile()],
@@ -406,6 +413,7 @@ function parseModernBlob(raw: string): PersistedSettings | null {
       // Blank (not undefined) is the "use the provider's own model" sentinel —
       // same JSON.stringify-drops-undefined trap as the ids above.
       enhanceModel: typeof parsed.enhanceModel === "string" ? parsed.enhanceModel : "",
+      dataviewInlinePrefixes: sanitizeCustomPrefixes(parsed.dataviewInlinePrefixes),
       promptOverrides: sanitisePromptOverrides(parsed.promptOverrides),
     };
   } catch {
@@ -451,6 +459,7 @@ async function readPersisted(): Promise<PersistedSettings> {
         persistentNotificationEnabled: false,
         autoTranscribeOnSave: false,
         useExistingTagsForAutoTag: true,
+        dataviewInlinePrefixes: [],
         richEditorEnabled: true,
         previewBeforeSave: false,
         vaultProfiles: [defaultVaultProfile(legacy.captureFolderPath ?? "")],
@@ -498,6 +507,7 @@ async function writePersisted(settings: PersistedSettings): Promise<void> {
     persistentNotificationEnabled: settings.persistentNotificationEnabled,
     autoTranscribeOnSave: settings.autoTranscribeOnSave,
     useExistingTagsForAutoTag: settings.useExistingTagsForAutoTag,
+    dataviewInlinePrefixes: sanitizeCustomPrefixes(settings.dataviewInlinePrefixes),
     richEditorEnabled: settings.richEditorEnabled,
     previewBeforeSave: settings.previewBeforeSave,
     vaultProfiles: vaultState.profiles,
@@ -549,6 +559,7 @@ export async function getSettings(): Promise<Settings> {
     persistentNotificationEnabled: persisted.persistentNotificationEnabled,
     autoTranscribeOnSave: persisted.autoTranscribeOnSave,
     useExistingTagsForAutoTag: persisted.useExistingTagsForAutoTag,
+    dataviewInlinePrefixes: persisted.dataviewInlinePrefixes,
     richEditorEnabled: persisted.richEditorEnabled,
     previewBeforeSave: persisted.previewBeforeSave,
     vaultProfiles: persisted.vaultProfiles,
@@ -610,6 +621,7 @@ export async function savePersistedOnly(settings: Settings): Promise<void> {
     persistentNotificationEnabled: settings.persistentNotificationEnabled,
     autoTranscribeOnSave: settings.autoTranscribeOnSave,
     useExistingTagsForAutoTag: settings.useExistingTagsForAutoTag,
+    dataviewInlinePrefixes: sanitizeCustomPrefixes(settings.dataviewInlinePrefixes),
     richEditorEnabled: settings.richEditorEnabled,
     previewBeforeSave: settings.previewBeforeSave,
     vaultProfiles: settings.vaultProfiles ?? [defaultVaultProfile(settings.captureFolderPath)],

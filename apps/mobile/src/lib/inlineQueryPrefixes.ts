@@ -28,6 +28,13 @@ function isValidPrefix(prefix: unknown): prefix is string {
   return !INERT_MARKER.startsWith(prefix);
 }
 
+/** The valid, de-duplicated custom prefixes of an untrusted value (a persisted
+ * blob, an imported file, a form field). Never throws; non-arrays give []. */
+export function sanitizeCustomPrefixes(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter(isValidPrefix))];
+}
+
 /** Defaults first, then the valid, de-duplicated custom prefixes. */
 export function resolveInlineQueryPrefixes(options?: SanitizeOptions): readonly string[] {
   const custom = options?.inlineQueryPrefixes;

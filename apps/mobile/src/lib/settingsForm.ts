@@ -6,7 +6,13 @@
  * shape data.
  */
 
+import { sanitizeCustomPrefixes } from "./inlineQueryPrefixes";
 import type { PromptOverrides, Settings } from "./settings";
+
+/** Comma-separated field text to the valid, de-duplicated prefix list. */
+export function parsePrefixesText(text: string): string[] {
+  return sanitizeCustomPrefixes(text.split(",").map((p) => p.trim()));
+}
 
 /** Editable slice of {@link Settings} the Settings form renders. The API keys
  * are intentionally excluded — they live in SecureStore and are never read
@@ -21,6 +27,8 @@ export interface FormState {
   persistentNotificationEnabled: boolean;
   autoTranscribeOnSave: boolean;
   useExistingTagsForAutoTag: boolean;
+  /** Comma-separated text of Settings.dataviewInlinePrefixes. */
+  dataviewPrefixesText: string;
   richEditorEnabled: boolean;
   previewBeforeSave: boolean;
   captureFolderPath: string;
@@ -74,6 +82,7 @@ export function composeSettingsForSave(
     persistentNotificationEnabled: form.persistentNotificationEnabled,
     autoTranscribeOnSave: form.autoTranscribeOnSave,
     useExistingTagsForAutoTag: form.useExistingTagsForAutoTag,
+    dataviewInlinePrefixes: parsePrefixesText(form.dataviewPrefixesText),
     richEditorEnabled: form.richEditorEnabled,
     previewBeforeSave: form.previewBeforeSave,
     vaultProfiles: currentSettings.vaultProfiles,
@@ -101,6 +110,7 @@ export function formStateFromSettings(
     persistentNotificationEnabled,
     autoTranscribeOnSave: s.autoTranscribeOnSave,
     useExistingTagsForAutoTag: s.useExistingTagsForAutoTag,
+    dataviewPrefixesText: (s.dataviewInlinePrefixes ?? []).join(", "),
     richEditorEnabled: s.richEditorEnabled,
     previewBeforeSave: s.previewBeforeSave,
     captureFolderPath: s.captureFolderPath,

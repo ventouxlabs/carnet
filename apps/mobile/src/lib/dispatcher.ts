@@ -133,6 +133,7 @@ async function buildConfig(settings: Settings, providerId: string): Promise<Prov
   // logic should special-case. `?? false` covers every entry persisted
   // before this field existed.
   const allowInsecureTransport = provider.allowInsecureTransport ?? false;
+  const inlineQueryPrefixes = settings.dataviewInlinePrefixes ?? [];
 
   if (provider.id === "relais") {
     return {
@@ -142,6 +143,7 @@ async function buildConfig(settings: Settings, providerId: string): Promise<Prov
       visionModel: provider.model.trim(),
       label: provider.label,
       allowInsecureTransport,
+      inlineQueryPrefixes,
     };
   }
   if (provider.id === "omniroute") {
@@ -152,6 +154,7 @@ async function buildConfig(settings: Settings, providerId: string): Promise<Prov
       visionModel: provider.visionModel.trim(),
       label: provider.label,
       allowInsecureTransport,
+      inlineQueryPrefixes,
     };
   }
   return {
@@ -161,6 +164,7 @@ async function buildConfig(settings: Settings, providerId: string): Promise<Prov
     visionModel: provider.visionModel.trim(),
     label: provider.label,
     allowInsecureTransport,
+    inlineQueryPrefixes,
   };
 }
 
@@ -354,9 +358,14 @@ export async function enrichIdea(
  * the reply's, which already passed executeChat's key allowlist (#223); it is
  * NOT re-filtered here, because by now withFallbackMarker has added the
  * app-owned `fallback` key, which the note allowlist would drop. */
-function keepNoteLines(text: string, result: EnrichResult): EnrichResult {
+function keepNoteLines(
+  text: string,
+  result: EnrichResult,
+  inlineQueryPrefixes: readonly string[] = [],
+): EnrichResult {
   if (keepsUserLines(text, result.markdown)) return result;
-  return { ...result, markdown: withUserLines(text, result.markdown, sanitizeMarkdown) };
+  const sanitize = (t: string): string => sanitizeMarkdown(t, { inlineQueryPrefixes });
+  return { ...result, markdown: withUserLines(text, result.markdown, sanitize) };
 }
 
 /** The tag every captured note carries (buildNotePrompt asks for it first). */
@@ -390,7 +399,7 @@ export async function enrichNote(
     llmClient.enrichNote(text, config, overrides.note, availableTags),
   );
   // withFallbackChain throws on failure, so this is always a successful reply.
-  return withNoteTag(keepNoteLines(text, withFallbackMarker(outcome)));
+  return withNoteTag(keepNoteLines(text, withFallbackMarker(outcome), settings.dataviewInlinePrefixes));
 }
 
 export async function enrichJournal(
@@ -561,6 +570,8 @@ export interface EnhanceOutcome {
   usedFallback: boolean;
   fallbackProviderId: string | null;
   providerLabel: string;
+  /** The vault's custom Dataview prefixes, for the caller's own re-sanitize. */
+  inlineQueryPrefixes?: readonly string[];
 }
 
 /**
@@ -607,6 +618,7 @@ export async function enhanceProse(body: string): Promise<EnhanceOutcome> {
     usedFallback: outcome.usedFallback,
     fallbackProviderId: outcome.fallbackProviderId,
     providerLabel: provider.label,
+    inlineQueryPrefixes: settings.dataviewInlinePrefixes ?? [],
   };
 }
 

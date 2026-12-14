@@ -100,6 +100,20 @@ describe("useExistingTagsForAutoTag default merge", () => {
   });
 });
 
+describe("dataviewInlinePrefixes", () => {
+  it("defaults to [] and round-trips valid prefixes, dropping invalid ones on load", async () => {
+    expect((await getSettings()).dataviewInlinePrefixes).toEqual([]);
+    const base = await getSettings();
+    await saveSettings({ ...base, dataviewInlinePrefixes: ["dv:", "bad prefix"] });
+    expect((await getSettings()).dataviewInlinePrefixes).toEqual(["dv:"]);
+    _async.set(
+      SETTINGS_KEY_V4,
+      JSON.stringify({ ...JSON.parse(_async.get(SETTINGS_KEY_V4) as string), dataviewInlinePrefixes: ["ok:", "a b", 5] }),
+    );
+    expect((await getSettings()).dataviewInlinePrefixes).toEqual(["ok:"]);
+  });
+});
+
 // ── Required test 6: old blob without previewBeforeSave defaults to save-first ─
 
 describe("previewBeforeSave default merge", () => {

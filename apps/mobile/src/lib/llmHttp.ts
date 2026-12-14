@@ -12,6 +12,7 @@ import {
   sanitizeReplyBody,
   type NoteType,
 } from "./enrichSanitize";
+import type { SanitizeOptions } from "./inlineQueryPrefixes";
 import type { PromptPair } from "./prompts";
 import { parseErrorBody, sanitizeErrorMessage, withTimeout } from "./httpClient";
 import { LlmClientError, timeoutError } from "./llmErrors";
@@ -187,6 +188,7 @@ export async function executeChat(
   label: string,
   timeoutMs: number = FETCH_TIMEOUT_MS,
   allowInsecureTransport = false,
+  sanitizeOptions?: SanitizeOptions,
 ): Promise<EnrichResult> {
   const trimmed = assertUrlConfigured(baseUrl, label);
   const trimmedUrl = trimmed.replace(/\/+$/, "");
@@ -226,7 +228,7 @@ export async function executeChat(
           response.status,
         );
       }
-      const markdown = gateModelMarkdown(stripCodeFences(content), noteType);
+      const markdown = gateModelMarkdown(stripCodeFences(content), noteType, sanitizeOptions);
       const modelUsed = json.model ?? model;
       return { markdown, model: modelUsed };
     },
@@ -249,9 +251,13 @@ export async function executeChat(
  * block is prose there, and a key allowlist would delete it) and defuses a
  * leading `---` so the reply can never open live frontmatter.
  */
-function gateModelMarkdown(stripped: string, noteType: NoteType | null): string {
-  if (noteType === null) return sanitizeReplyBody(stripped);
-  const sanitized = sanitizeMarkdown(stripped);
+function gateModelMarkdown(
+  stripped: string,
+  noteType: NoteType | null,
+  options?: SanitizeOptions,
+): string {
+  if (noteType === null) return sanitizeReplyBody(stripped, options);
+  const sanitized = sanitizeMarkdown(stripped, options);
   return filterFrontmatterKeys(normalizeFrontmatter(sanitized, noteType) ?? sanitized, noteType);
 }
 
@@ -275,6 +281,7 @@ export async function chatCompletion(
   label: string,
   timeoutMs?: number,
   allowInsecureTransport = false,
+  sanitizeOptions?: SanitizeOptions,
 ): Promise<EnrichResult> {
   const messages: OpenAIMessage[] = [
     { role: "system", content: prompt.system },
@@ -289,6 +296,7 @@ export async function chatCompletion(
     label,
     timeoutMs,
     allowInsecureTransport,
+    sanitizeOptions,
   );
 }
 
