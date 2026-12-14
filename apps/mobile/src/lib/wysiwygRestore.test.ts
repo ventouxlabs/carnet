@@ -37,6 +37,24 @@ describe('restoreFromOriginal', () => {
     expect(r('https://a.io\n', `\`${l}\`\n`)).toBe(`\`${l}\`\n`);
     expect(r('https://a.io\n', `\`\`\`\n${l}\n\`\`\`\n`)).toBe(`\`\`\`\n${l}\n\`\`\`\n`);
   });
+  it('restores wikilinks, aliases, embeds and underscores present in the original', () => {
+    const o = 'see [[Note Name]] [[Note|alias]] ![[img.png]] [[foo_bar]]\n';
+    const e = 'see \\[\\[Note Name\\]\\] \\[\\[Note|alias\\]\\] !\\[\\[img.png\\]\\] \\[\\[foo\\_bar\\]\\]\n';
+    expect(r(o, e)).toBe(o);
+  });
+  it('leaves a wikilink the original lacks escaped', () => {
+    const e = 'new \\[\\[Fresh\\]\\]\n';
+    expect(r('other\n', e)).toBe(e);
+  });
+  it('restores a callout marker only when the original has it', () => {
+    expect(r('> [!note] T\n> b\n', '> \\[!note\\] T\n> b\n')).toBe('> [!note] T\n> b\n');
+    expect(r('x\n', '> \\[!note\\] T\n')).toBe('> \\[!note\\] T\n');
+  });
+  it('does not touch wikilinks in code spans and survives unclosed openers', () => {
+    const e = '`\\[\\[a\\]\\]` and \\[\\[b\n';
+    expect(r('[[a]] [[b\n', e)).toBe(e);
+    expect(typeof r('x', '\\[\\['.repeat(50000))).toBe('string');
+  });
   it('reproduces the trailing newline run', () => {
     expect(r('a\n\n\n', 'a')).toBe('a\n\n\n');
     expect(r('a\n', 'a\n\n')).toBe('a\n');

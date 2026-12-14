@@ -17,10 +17,6 @@ const FALLBACK_NOTICE: Record<RichEditorBlocker, string> = {
     "This note has reference-style links, which the rich text editor would rewrite. Editing as Markdown instead.",
   footnote:
     "This note has footnotes, which the rich text editor would corrupt. Editing as Markdown instead.",
-  wikilink:
-    "This note has [[wikilinks]], which the rich text editor would break. Editing as Markdown instead.",
-  callout:
-    "This note has a callout, which the rich text editor would break. Editing as Markdown instead.",
   entity:
     "This note has HTML entities, which the rich text editor would rewrite. Editing as Markdown instead.",
   "long-fence":

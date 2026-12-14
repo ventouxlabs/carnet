@@ -15,8 +15,6 @@ export type RichEditorBlocker =
   | "html"
   | "reference-link"
   | "footnote"
-  | "wikilink"
-  | "callout"
   | "entity"
   | "long-fence"
   | "list-indent";
@@ -32,9 +30,6 @@ const REF_DEFINITION = /^ {0,3}\[(?!\^)[^\]\n]+\]:[ \t]*\S/m;
 const REF_USAGE = /\]\[[^\]\n]*\]/;
 /** Any `[^` (footnote ref or definition). Unbounded label scans would be quadratic. */
 const FOOTNOTE = /\[\^/;
-/** Any `[[` (wikilink or embed); same reasoning as FOOTNOTE. */
-const WIKILINK = /\[\[/;
-const CALLOUT = /^(?:[ \t]*>)+[ \t]*\[![^\]\n]+\]/m;
 const ENTITY = /&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});/;
 /** A fence longer than three backticks, or any tilde fence (rewritten to ```). */
 const LONG_FENCE = /^[ \t]*(?:`{4,}|~{3,})/m;
@@ -73,8 +68,6 @@ export function richEditorBlocker(markdown: string): RichEditorBlocker | null {
   if (HTML.test(body)) return "html";
   if (REF_DEFINITION.test(body) || REF_USAGE.test(body)) return "reference-link";
   if (FOOTNOTE.test(body)) return "footnote";
-  if (WIKILINK.test(body)) return "wikilink";
-  if (CALLOUT.test(body)) return "callout";
   if (ENTITY.test(body)) return "entity";
   if (LONG_FENCE.test(body)) return "long-fence";
   if (hasNonCanonicalListIndent(body)) return "list-indent";
