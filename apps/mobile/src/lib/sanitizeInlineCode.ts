@@ -2,9 +2,8 @@
  * Inline Dataview queries for the B3 sanitizer (enrichSanitize.ts).
  *
  * Dataview evaluates every rendered `<code>` element whose `innerText.trim()`
- * starts with its query prefix — `=` (DQL) or `$=` (DataviewJS) by default.
- * Custom prefixes from `.obsidian/plugins/dataview/data.json` are NOT covered
- * (deferred, TODO.md). A live span is made INERT, not deleted (decision 2 of
+ * starts with its query prefix — `=` (DQL) or `$=` (DataviewJS) by default,
+ * plus any custom prefixes passed in (inlineQueryPrefixes.ts). A live span is made INERT, not deleted (decision 2 of
  * the B3 hardening plan): `inert: ` is inserted right after the opening
  * backtick run, so `` `= this.file.name` `` becomes
  * `` `inert: = this.file.name` `` — content kept and visible, clearly marked,
@@ -24,9 +23,9 @@
  */
 
 import { htmlSpanMatcher } from "./inlineHtml";
+import { DEFAULT_INLINE_QUERY_PREFIXES, INERT_MARKER, startsWithQueryPrefix } from "./inlineQueryPrefixes";
 
-/** Inserted before a live query so it no longer starts with a prefix. */
-export const INERT_MARKER = "inert: ";
+export { INERT_MARKER };
 
 interface Range {
   start: number;
@@ -34,9 +33,8 @@ interface Range {
 }
 
 /** True when a span's content would run as a Dataview inline query. */
-function isQuery(content: string): boolean {
-  const trimmed = content.trimStart();
-  return trimmed.startsWith("=") || trimmed.startsWith("$=");
+function isQuery(content: string, prefixes: readonly string[]): boolean {
+  return startsWithQueryPrefix(content, prefixes);
 }
 
 function runEnd(text: string, from: number, end: number): number {
@@ -92,7 +90,7 @@ const READINGS: readonly Reading[] = [
 ];
 
 /** Offsets (into `seg`) just past each opener whose span is a live query. */
-function liveOpeners(seg: string, reading: Reading, runs: RunIndex): number[] {
+function liveOpeners(seg: string, reading: Reading, runs: RunIndex, prefixes: readonly string[]): number[] {
   const found: number[] = [];
   const htmlEnd = reading.htmlAware ? htmlSpanMatcher(seg) : null;
   let i = 0;
@@ -112,7 +110,7 @@ function liveOpeners(seg: string, reading: Reading, runs: RunIndex): number[] {
       i = open; // unmatched run: literal backticks
       continue;
     }
-    if (isQuery(seg.slice(open, close))) found.push(open);
+    if (isQuery(seg.slice(open, close), prefixes)) found.push(open);
     i = close + (open - i);
   }
   return found;
@@ -198,7 +196,10 @@ function cellRanges(text: string): Range[] {
 }
 
 /** Insert the inert marker before every live span's content. */
-export function makeInlineQueriesInert(text: string): string {
+export function makeInlineQueriesInert(
+  text: string,
+  prefixes: readonly string[] = DEFAULT_INLINE_QUERY_PREFIXES,
+): string {
   if (!text.includes("`")) return text;
   const segmentations = [groupLines(text, () => false), groupLines(text, startsNewBlock), cellRanges(text)];
   const positions = new Set<number>();
@@ -207,7 +208,7 @@ export function makeInlineQueriesInert(text: string): string {
     if (!seg.includes("`")) continue;
     const runs = indexRuns(seg);
     for (const reading of READINGS) {
-      liveOpeners(seg, reading, runs).forEach((at) => positions.add(start + at));
+      liveOpeners(seg, reading, runs, prefixes).forEach((at) => positions.add(start + at));
     }
   }
   const cuts = [...positions].sort((a, b) => a - b);
