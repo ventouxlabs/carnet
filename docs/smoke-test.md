@@ -256,11 +256,17 @@ stayed green while capture silently failed on a real vault.)_
 ## Offline capture (no connection)
 
 _(automated coverage: `npm -w @carnet/mobile run verify:capture-flow` — the reachability
-pre-flight (`enrichmentPreflight`, `dispatcherOffline`), the raw Journal entry markers and
+pre-flight (`enrichmentPreflight`, `hostReachability` incl. the timeout/abort case,
+`dispatcherOffline`, and `dispatcherBlackhole` — a never-answering provider through the real
+dispatcher, simulated, not a real packet-dropping network), hiding `carnet:pending` marker
+comments in the note preview and card excerpts (`journalPending` →
+`stripPendingMarkersForDisplay`), the raw Journal entry markers and
 in-place enrichment against a real writer + in-memory filesystem (`journalPending`,
 `journalRawEntry`), and the raw Person note (`personSaveFirst`). What only a device can show —
 that a real offline phone returns in seconds, that Syncthing carries the raw entry, and that
-Obsidian renders it sensibly — is the checklist below.)_
+Obsidian renders it sensibly — is the checklist below. Still open on a device as of
+2026-12-14: probe timing on a real packet-dropping network, the owner's own remote gateway, and
+Syncthing/Obsidian rendering of a pending entry.)_
 
 Capture must **never** wait on, or fail because of, a missing connection: the words are stored
 first, and enriched when a provider is reachable.
@@ -332,13 +338,36 @@ nor that a real upgrade over real queued data survives.)_
 ## Rich edit (WYSIWYG / RecentDetail)
 
 _(automated coverage: `npm -w @carnet/mobile run verify:capture-flow` — byte-intact frontmatter
-across body-only edits via `markdownRoundTrip.test.ts`)_
+across body-only edits via `markdownRoundTrip.test.ts`; the rich-editor guard that keeps
+unsafe notes in the Markdown editor (`richEditorGuard.test.ts`); the unedited-save no-op
+(`wysiwygBaseline.test.ts`); restoring bare URLs, autolinks, wikilinks, callouts and the final
+newline on an edited save (`wysiwygRestore.test.ts`). These run against the tiptap serializer in
+node, NOT the TenTap WebView — the device boxes below are still unverified.)_
 
 - [ ] Open a note from Recents → **RecentDetail**. The TenTap WYSIWYG editor loads
       the body; tags chip, geo chip, and attachments render.
 - [ ] Make an edit → **Save** → reload the file: the change persisted and the
       frontmatter header is byte-intact (no block collapse — the #1 WYSIWYG
       corruption mode).
+
+- [ ] Open a note that has none of the blocked constructs, change nothing, **Save**: the file's
+      bytes and modification time are unchanged (no rewrite).
+- [ ] Open a note containing a table, raw HTML, a footnote or a reference link: it opens in the
+      Markdown editor, not the rich editor.
+- [ ] Edit a note that contains a bare URL, an Obsidian `[[wikilink]]` and a `> [!note]`
+      callout, **Save**: all three are still written exactly as authored.
+
+## Note preview theming (dark / light)
+
+_(automated coverage: none visual; border colors come from the theme in the preview styles.)_
+
+- [ ] In dark and light themes, a note with a blockquote, a horizontal rule and a code block
+      shows visible, themed borders (no white-on-dark or invisible rules).
+
+## Long retrospective citation labels
+
+- [ ] A retrospective with a very long journal-title citation renders a capped label
+      (no half-cut character), and tapping the citation opens the right note.
 
 ## Karakeep export (optional)
 
