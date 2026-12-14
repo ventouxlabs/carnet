@@ -153,7 +153,7 @@ describe("migratePreVaultNotes", () => {
     const md =
       "---\ncreated: 2026-08-01\n---\n# Photo\n\n![](../Photos/pic.jpg)\n";
     seed(`${INTERNAL}/Ideas/photo-note.md`, md);
-    seed(`${INTERNAL}/Photos/pic.jpg`, "base64-bytes");
+    seed(`${INTERNAL}/Photos/pic.jpg`, "YmFzZTY0");
 
     const result = await migratePreVaultNotes();
 
@@ -161,7 +161,7 @@ describe("migratePreVaultNotes", () => {
     expect(has(`${INTERNAL}/Photos/pic.jpg`)).toBe(false);
     expect(has(`${TARGET}/Photos/pic.jpg`)).toBe(true);
     expect(_files.get(`${TARGET}/Photos/pic.jpg`)!.content).toBe(
-      "base64-bytes",
+      "YmFzZTY0",
     );
     // Body link untouched — no rename was needed.
     expect(_files.get(`${TARGET}/Ideas/photo-note.md`)!.content).toBe(md);
@@ -187,7 +187,7 @@ describe("migratePreVaultNotes", () => {
     seed(`${TARGET}/Photos/pic.jpg`, "existing-target-bytes");
     const md = "# Photo\n\n![](../Photos/pic.jpg)\n";
     seed(`${INTERNAL}/Ideas/photo-note.md`, md);
-    seed(`${INTERNAL}/Photos/pic.jpg`, "internal-bytes");
+    seed(`${INTERNAL}/Photos/pic.jpg`, "aW50ZXJuYWw=");
 
     const result = await migratePreVaultNotes();
 
@@ -198,7 +198,7 @@ describe("migratePreVaultNotes", () => {
     );
     // Migrated binary landed under the bumped name.
     expect(_files.get(`${TARGET}/Photos/pic-2.jpg`)!.content).toBe(
-      "internal-bytes",
+      "aW50ZXJuYWw=",
     );
     // The note body was rewritten to point at the renamed binary.
     expect(_files.get(`${TARGET}/Ideas/photo-note.md`)!.content).toBe(
