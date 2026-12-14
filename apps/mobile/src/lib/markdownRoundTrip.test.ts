@@ -20,6 +20,7 @@ import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import Image from '@tiptap/extension-image';
 import { Markdown } from '@tiptap/markdown';
+import { richEditorBlocker } from './richEditorGuard';
 
 // ── ProseMirror layout-API shims (jsdom doesn't implement these) ──────────────
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -175,6 +176,47 @@ describe('markdown round-trip fidelity (WYSIWYG Phase 2 gate)', () => {
       expect(roundTrip('the file is foo_bar_baz.md\n')).toContain('foo\\_bar\\_baz.md');
       // ...but underscores inside code spans are kept raw (not escaped).
       expect(roundTrip('`foo_bar`\n')).toContain('`foo_bar`');
+    });
+  });
+  // Constructs the rich editor rewrites or deletes. richEditorBlocker must keep
+  // each in the Markdown editor; the invariant below is the real safety net.
+  describe('data-loss corpus (guarded by richEditorBlocker)', () => {
+    const CORPUS: Record<string, string> = {
+      'script block': '<script>alert(1)</script>\n',
+      'inline html': 'press <kbd>Ctrl</kbd> and <span>x</span>\n',
+      'html comment': 'a\n\n<!-- note -->\n\nb\n',
+      'carnet pending pair': '<!-- carnet:pending id=a1 -->\n\nBody\n\n<!-- /carnet:pending -->\n',
+      'reference link': '[the plan][plan]\n\n[plan]: https://example.com "T"\n',
+      footnote: 'text[^1]\n\n[^1]: note\n',
+      wikilink: 'see [[Note Name]]\n',
+      'aliased wikilink': 'see [[Note|alias]]\n',
+      'embed wikilink': '![[img.png]]\n',
+      callout: '> [!note] Callout\n> body\n',
+      entity: 'a&nbsp;b &copy;\n',
+      'four-backtick fence': '````md\n```\ninner\n```\n````\n',
+      'bare url': 'see https://example.com/x\n',
+      'bare www': 'see www.example.com\n',
+      'bare email': 'mail me@example.com\n',
+      autolink: 'see <https://example.com>\n',
+      'four-space nested list': '- a\n    - b\n',
+      'tab nested list': '- a\n\t- b\n',
+      table: '| a | b |\n|---|---|\n| 1 | 2 |\n',
+    };
+
+    it('characterization: the editor rewrites several of these (so the guard matters)', () => {
+      expect(roundTrip(CORPUS['script block'])).not.toContain('<script>');
+      expect(roundTrip(CORPUS['carnet pending pair'])).not.toContain('carnet:pending');
+      expect(roundTrip(CORPUS['wikilink']).trimEnd()).not.toBe(CORPUS['wikilink'].trimEnd());
+      expect(roundTrip(CORPUS['footnote'])).not.toContain('[^1]: note');
+      expect(roundTrip(CORPUS['callout'])).not.toContain('> [!note]');
+    });
+
+    it('every fixture is either blocked or round-trips unchanged', () => {
+      for (const [name, md] of Object.entries(CORPUS)) {
+        const safe = richEditorBlocker(md) === null && roundTrip(md).trimEnd() === md.trimEnd();
+        const blocked = richEditorBlocker(md) !== null;
+        expect(blocked || safe, name).toBe(true);
+      }
     });
   });
 });

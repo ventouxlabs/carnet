@@ -638,15 +638,33 @@ describe("a note with a table", () => {
     const { result } = setup({ body: TABLE_NOTE, richEditorEnabled: true });
     act(() => result.current.enterEdit());
     expect(result.current.richEditing).toBe(false);
-    expect(result.current.tableFallback).toBe(true);
+    expect(result.current.richFallback).toBe("table");
     expect(result.current.draft).toBe(TABLE_NOTE);
     expect(result.current.isDirty).toBe(false);
+  });
+
+  it("keeps a note with a carnet pending marker in the markdown editor", () => {
+    const pending = HEADER + "<!-- carnet:pending id=a1 -->\nBody\n<!-- /carnet:pending -->\n";
+    const { result } = setup({ body: pending, richEditorEnabled: true });
+    act(() => result.current.enterEdit());
+    expect(result.current.richEditing).toBe(false);
+    expect(result.current.richFallback).toBe("html");
+  });
+
+  it("does not count a frontmatter-only URL against rich editing", () => {
+    const { result } = setup({
+      body: "---\nsource: https://a.b\n---\n# T\n",
+      richEditorEnabled: true,
+    });
+    act(() => result.current.enterEdit());
+    expect(result.current.richEditing).toBe(true);
+    expect(result.current.richFallback).toBeNull();
   });
 
   it("leaves other notes in the rich editor", () => {
     const { result } = setup({ richEditorEnabled: true });
     act(() => result.current.enterEdit());
     expect(result.current.richEditing).toBe(true);
-    expect(result.current.tableFallback).toBe(false);
+    expect(result.current.richFallback).toBeNull();
   });
 });

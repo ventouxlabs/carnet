@@ -740,7 +740,7 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
             preview={edit.preview}
             onTogglePreview={edit.togglePreview}
             showPreviewToggle={!edit.richEditing}
-            tableFallback={edit.tableFallback}
+            richFallback={edit.richFallback}
             saving={edit.saving}
             saveDisabled={!edit.isDirty}
             onFormat={edit.applyFmt}
