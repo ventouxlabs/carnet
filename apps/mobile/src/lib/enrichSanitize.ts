@@ -271,7 +271,17 @@ function neutralizeText(text: string): string {
   // on*= inline event-handler attributes (onclick=, onload=, …). After
   // whitespace or `/` (`<svg/onload=…>`) the whole attribute, quoted or bare,
   // is stripped, leaving the surrounding tag inert.
-  s = s.replace(/[\s/]on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+  // Only INSIDE a raw tag (`<` + letter, `/`, `!` or `?`, up to `>` or an
+  // unclosed end) is the attribute stripped. Prose elsewhere (`once = daily`)
+  // is not an attribute: there only the `=` is entity-encoded, so every word
+  // survives and no `on*=` literal remains.
+  s = s.replace(
+    /(<[a-z/!?][^>]*(?:>|$))|([\s/]on[a-z]+\s*)=/gi,
+    (_m, tag: string | undefined, head: string | undefined) =>
+      tag !== undefined
+        ? tag.replace(/[\s/]on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+        : `${head}&#61;`,
+  );
   // Glued to the closing quote of the previous attribute (`src="x"onerror=…`)
   // the `=` is entity-encoded instead: `onerror&#61;"…"` is one inert
   // attribute NAME in HTML, and the same shape in prose (`'online=true'`)

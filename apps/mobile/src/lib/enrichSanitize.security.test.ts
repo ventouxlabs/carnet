@@ -603,3 +603,41 @@ describe("invariants — idempotent over the corpus, both modes", () => {
     }
   });
 });
+
+// ── on*= false positives: prose is not an attribute ───────────────────────────
+
+describe("on*= in prose keeps every word", () => {
+  const prose: Array<[string, string, string]> = [
+    ["take pills once = daily ok", "once", "daily ok"],
+    ["the only = sign", "only", "sign"],
+    ["set online=true in config", "online", "true in config"],
+    ["- [ ] once = twice", "once", "twice"],
+  ];
+  for (const [input, a, b] of prose) {
+    it(`keeps the words of ${JSON.stringify(input)}`, () => {
+      const out = sanitizeMarkdown(`# T\n\n${input}\n`);
+      expect(out).toContain(a);
+      expect(out).toContain(b);
+      expect(out).not.toMatch(/on[a-z]+\s*=/i);
+      expect(sanitizeMarkdown(out)).toBe(out);
+    });
+  }
+
+  it("keeps the checkbox line intact", () => {
+    expect(sanitizeMarkdown("# T\n\n- [ ] once = twice\n")).toContain("- [ ] once");
+  });
+
+  const tags: Array<[string, string]> = [
+    ["img onerror", "<img src=x onerror=alert(1)>"],
+    ["svg slash onload", "<svg/onload=alert(1)>"],
+    ["tag split across lines", "<img src=x\nonerror=alert(1)>"],
+    ["unclosed tag", "<img src=x onerror=alert(1)"],
+  ];
+  for (const [name, input] of tags) {
+    it(`still neutralizes ${name}`, () => {
+      const out = sanitizeMarkdown(`# T\n\n${input}\n`);
+      expect(out).not.toMatch(/on[a-z]+\s*=/i);
+      expect(sanitizeMarkdown(out)).toBe(out);
+    });
+  }
+});
