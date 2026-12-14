@@ -1,0 +1,3 @@
+- Notes with tables now open in the Markdown editor, so saving can't delete the table.
+- Offline notes without a heading are titled by their first line, not "---".
+- Dependency security update for Markdown rendering, and an editor update.
