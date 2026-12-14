@@ -1,5 +1,5 @@
 import { StyleSheet, View } from "react-native";
-import { Button, Card, TextInput } from "react-native-paper";
+import { Button, Card, Text, TextInput } from "react-native-paper";
 import Markdown from "react-native-markdown-display";
 
 import { MarkdownToolbar } from "./MarkdownToolbar";
@@ -22,6 +22,8 @@ interface NoteMarkdownEditCardProps {
   onTogglePreview: () => void;
   /** The preview toggle only exists on the markdown-only path. */
   showPreviewToggle: boolean;
+  /** Say why a rich-editor user landed here instead. */
+  tableFallback: boolean;
   saving: boolean;
   saveDisabled: boolean;
   onFormat: (kind: FormatKind) => void;
@@ -44,6 +46,7 @@ export function NoteMarkdownEditCard({
   preview,
   onTogglePreview,
   showPreviewToggle,
+  tableFallback,
   saving,
   saveDisabled,
   onFormat,
@@ -56,6 +59,12 @@ export function NoteMarkdownEditCard({
       <Card.Title title="Editing" subtitle="Markdown + frontmatter" />
       <Card.Content>
         <>
+          {tableFallback ? (
+            <Text variant="bodySmall" style={styles.notice}>
+              This note has a table, which the rich text editor would delete.
+              Editing as Markdown instead.
+            </Text>
+          ) : null}
           <MarkdownToolbar
             onFormat={onFormat}
             onInsertImage={onInsertImage}
@@ -116,6 +125,7 @@ export function NoteMarkdownEditCard({
 
 const styles = StyleSheet.create({
   card: { marginTop: 4 },
+  notice: { marginBottom: 8 },
   editor: {
     fontFamily: "monospace",
     minHeight: 320,

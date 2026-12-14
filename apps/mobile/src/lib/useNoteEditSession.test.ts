@@ -630,3 +630,23 @@ describe("rich (WYSIWYG) save", () => {
     expect(result.current.editMode).toBe(false);
   });
 });
+
+describe("a note with a table", () => {
+  const TABLE_NOTE = "---\ntags: [a]\n---\n| a | b |\n|---|---|\n| 1 | 2 |\n";
+
+  it("opens in the markdown editor even with the rich editor enabled", () => {
+    const { result } = setup({ body: TABLE_NOTE, richEditorEnabled: true });
+    act(() => result.current.enterEdit());
+    expect(result.current.richEditing).toBe(false);
+    expect(result.current.tableFallback).toBe(true);
+    expect(result.current.draft).toBe(TABLE_NOTE);
+    expect(result.current.isDirty).toBe(false);
+  });
+
+  it("leaves other notes in the rich editor", () => {
+    const { result } = setup({ richEditorEnabled: true });
+    act(() => result.current.enterEdit());
+    expect(result.current.richEditing).toBe(true);
+    expect(result.current.tableFallback).toBe(false);
+  });
+});
