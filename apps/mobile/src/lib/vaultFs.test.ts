@@ -82,3 +82,38 @@ describe("safFs.findOrCreateSubdir", () => {
     expect(saf.makeDirectoryAsync).toHaveBeenCalledTimes(2);
   });
 });
+
+describe.each([
+  ["file://", false],
+  ["SAF", true],
+])("writeBinaryBytes base64 validation (%s)", (_n, isSaf) => {
+  const native = () =>
+    vi.mocked(isSaf ? saf.writeAsStringAsync : FileSystem.writeAsStringAsync);
+  beforeEach(() => {
+    native().mockReset();
+    native().mockResolvedValue(undefined);
+  });
+
+  it.each(["ab$c", "abcde", "ab=c", "a", "ab=", "=abc", 42 as unknown as string])(
+    "rejects %j without touching the native write",
+    async (bad) => {
+      await expect(vaultFsFor(isSaf).writeBinaryBytes("uri", bad)).rejects.toThrow();
+      expect(native()).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["", "abcd", "abc", "ab", "ab==", "abc=", "ab\ncd\r\nef==", "+/+/"])(
+    "passes %j through unchanged",
+    async (ok) => {
+      await vaultFsFor(isSaf).writeBinaryBytes("uri", ok);
+      expect(native()).toHaveBeenCalledWith("uri", ok, { encoding: "base64" });
+    },
+  );
+
+  it("validates 5 MB quickly", async () => {
+    const big = "QUJD".repeat(1_310_720);
+    const t = Date.now();
+    await vaultFsFor(isSaf).writeBinaryBytes("uri", big);
+    expect(Date.now() - t).toBeLessThan(1000);
+  });
+});

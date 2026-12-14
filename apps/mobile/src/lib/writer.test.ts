@@ -615,8 +615,8 @@ describe("writeBinary", () => {
   });
 
   it("handles extensionless input by bumping the bare stem", async () => {
-    const { finalName: n1 } = await writeBinary("Photos", "raw", "X", "application/octet-stream");
-    const { finalName: n2 } = await writeBinary("Photos", "raw", "Y", "application/octet-stream");
+    const { finalName: n1 } = await writeBinary("Photos", "raw", "WA==", "application/octet-stream");
+    const { finalName: n2 } = await writeBinary("Photos", "raw", "WQ==", "application/octet-stream");
     expect(n1).toBe("raw");
     expect(n2).toBe("raw-2");
   });

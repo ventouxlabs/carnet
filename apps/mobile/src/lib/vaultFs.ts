@@ -101,6 +101,43 @@ export interface VaultFs {
 }
 
 /** file:// backend — direct paths inside the app sandbox or a legacy raw path. */
+/**
+ * Throw unless `base64` is well-formed standard-alphabet base64 (ASCII
+ * whitespace ignored, padding optional but, if present, correct). The patched
+ * native write opens a truncating stream BEFORE decoding, so a decode failure
+ * would leave a zero-byte file; validating here fails before any native call.
+ * Single linear pass, no regex backtracking, safe on multi-MB strings.
+ */
+export function assertValidBase64(base64: unknown): asserts base64 is string {
+  if (typeof base64 !== "string") {
+    throw new Error("Invalid base64: expected a string");
+  }
+  let count = 0; // non-whitespace chars seen
+  let pad = 0; // trailing '=' chars seen
+  for (let i = 0; i < base64.length; i++) {
+    const c = base64.charCodeAt(i);
+    if (c === 32 || c === 9 || c === 10 || c === 13 || c === 12 || c === 11) continue;
+    if (c === 61) {
+      pad++;
+      count++;
+      if (pad > 2) throw new Error("Invalid base64: too much padding");
+      continue;
+    }
+    if (pad > 0) throw new Error("Invalid base64: data after padding");
+    const ok =
+      (c >= 65 && c <= 90) ||
+      (c >= 97 && c <= 122) ||
+      (c >= 48 && c <= 57) ||
+      c === 43 ||
+      c === 47;
+    if (!ok) throw new Error("Invalid base64: illegal character");
+    count++;
+  }
+  if (count % 4 === 1 || (pad > 0 && count % 4 !== 0)) {
+    throw new Error("Invalid base64: bad length");
+  }
+}
+
 const fileFs: VaultFs = {
   isSaf: false,
 
@@ -161,6 +198,7 @@ const fileFs: VaultFs = {
   },
 
   async writeBinaryBytes(uri, base64) {
+    assertValidBase64(base64);
     await FileSystem.writeAsStringAsync(uri, base64, {
       encoding: FileSystem.EncodingType.Base64,
     });
@@ -272,6 +310,7 @@ const safFs: VaultFs = {
   },
 
   async writeBinaryBytes(uri, base64) {
+    assertValidBase64(base64);
     await StorageAccessFramework.writeAsStringAsync(uri, base64, {
       encoding: FileSystem.EncodingType.Base64,
     });
