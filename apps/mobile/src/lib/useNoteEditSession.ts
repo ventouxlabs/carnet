@@ -28,7 +28,7 @@ import {
   type FormatKind,
   type Sel,
 } from "./markdownEdit";
-import { hasMarkdownTable } from "./markdownTable";
+import { richEditorBlocker, type RichEditorBlocker } from "./richEditorGuard";
 import { updateCaptureTitle } from "./storage";
 import { getTagIndex, invalidateNoteIndex, tagsForNote } from "./vault";
 import { pickAndWriteVaultImage } from "./vaultImageInsert";
@@ -58,7 +58,7 @@ export interface NoteEditSession {
   /** The editor in use: the setting, minus notes the rich editor would damage. */
   richEditing: boolean;
   /** True when a table forced this session into the markdown editor. */
-  tableFallback: boolean;
+  richFallback: RichEditorBlocker | null;
   /** True iff the user is editing AND has something worth discarding. */
   isDirty: boolean;
   editError: string | null;
@@ -109,8 +109,8 @@ export function useNoteEditSession({
   onBodyChange,
 }: UseNoteEditSessionArgs): NoteEditSession {
   const [editMode, setEditMode] = useState(false);
-  const tableFallback = richEditorEnabled && hasMarkdownTable(body);
-  const richEditing = richEditorEnabled && !tableFallback;
+  const richFallback = richEditorEnabled ? richEditorBlocker(body) : null;
+  const richEditing = richEditorEnabled && !richFallback;
   const [draft, setDraft] = useState<string>("");
   const [editError, setEditError] = useState<string | null>(null);
   const [discardVisible, setDiscardVisible] = useState(false);
@@ -410,7 +410,7 @@ export function useNoteEditSession({
   return {
     editMode,
     richEditing,
-    tableFallback,
+    richFallback,
     isDirty,
     editError,
     setEditError,

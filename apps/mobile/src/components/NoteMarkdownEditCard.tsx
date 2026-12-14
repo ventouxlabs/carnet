@@ -4,9 +4,32 @@ import Markdown from "react-native-markdown-display";
 
 import { MarkdownToolbar } from "./MarkdownToolbar";
 import type { FormatKind, Sel } from "../lib/markdownEdit";
+import type { RichEditorBlocker } from "../lib/richEditorGuard";
 import { markdownStyle } from "../lib/markdownStyle";
 import { caretProps, type CarnetTheme } from "../lib/theme";
 import { stripFrontmatter, stripPairedBinaryLinks } from "../lib/writer";
+
+const FALLBACK_NOTICE: Record<RichEditorBlocker, string> = {
+  table:
+    "This note has a table, which the rich text editor would delete. Editing as Markdown instead.",
+  html: "This note has HTML or comments, which the rich text editor would strip. Editing as Markdown instead.",
+  "reference-link":
+    "This note has reference-style links, which the rich text editor would rewrite. Editing as Markdown instead.",
+  footnote:
+    "This note has footnotes, which the rich text editor would corrupt. Editing as Markdown instead.",
+  wikilink:
+    "This note has [[wikilinks]], which the rich text editor would break. Editing as Markdown instead.",
+  callout:
+    "This note has a callout, which the rich text editor would break. Editing as Markdown instead.",
+  entity:
+    "This note has HTML entities, which the rich text editor would rewrite. Editing as Markdown instead.",
+  "long-fence":
+    "This note has a nested or tilde code fence, which the rich text editor would rewrite. Editing as Markdown instead.",
+  "bare-url":
+    "This note has bare links, which the rich text editor would rewrite. Editing as Markdown instead.",
+  "list-indent":
+    "This note has list indentation the rich text editor would change. Editing as Markdown instead.",
+};
 
 interface NoteMarkdownEditCardProps {
   theme: CarnetTheme;
@@ -23,7 +46,7 @@ interface NoteMarkdownEditCardProps {
   /** The preview toggle only exists on the markdown-only path. */
   showPreviewToggle: boolean;
   /** Say why a rich-editor user landed here instead. */
-  tableFallback: boolean;
+  richFallback: RichEditorBlocker | null;
   saving: boolean;
   saveDisabled: boolean;
   onFormat: (kind: FormatKind) => void;
@@ -46,7 +69,7 @@ export function NoteMarkdownEditCard({
   preview,
   onTogglePreview,
   showPreviewToggle,
-  tableFallback,
+  richFallback,
   saving,
   saveDisabled,
   onFormat,
@@ -59,10 +82,9 @@ export function NoteMarkdownEditCard({
       <Card.Title title="Editing" subtitle="Markdown + frontmatter" />
       <Card.Content>
         <>
-          {tableFallback ? (
+          {richFallback ? (
             <Text variant="bodySmall" style={styles.notice}>
-              This note has a table, which the rich text editor would delete.
-              Editing as Markdown instead.
+              {FALLBACK_NOTICE[richFallback]}
             </Text>
           ) : null}
           <MarkdownToolbar
