@@ -11,6 +11,7 @@ import {
   photoEmbedRels,
   restoreImagesFromEditor,
 } from '../lib/editorImages';
+import { resolveEditedBody } from '../lib/wysiwygBaseline';
 import { resolvePhotoDataUri } from '../lib/photoDataUri';
 import type { Root } from '../lib/vaultRoot';
 
@@ -132,6 +133,10 @@ export const WysiwygEditor = forwardRef<WysiwygEditorRef, WysiwygEditorProps>(
     // body was confirmed loaded; a zero-length ack (body silently reduced to empty,
     // not just the transport surviving) is treated as unconfirmed so the guard bites.
     const ackedRef = useRef(false);
+    // The editor's own normalized output right after the seed landed (images
+    // restored). A Save whose output equals it made no edits → seed returned
+    // verbatim. Null = unknown (timed out / Save raced it) → today's behaviour.
+    const baselineRef = useRef<string | null>(null);
     // Guards the ack-or-fallback completion so it runs exactly once.
     const postInjectRef = useRef(false);
 
@@ -165,9 +170,26 @@ export const WysiwygEditor = forwardRef<WysiwygEditorRef, WysiwygEditorProps>(
         ackedRef.current = confirmed;
         bodyInjectedRef.current = true;
         clearInjectTimers();
-        void runSwaps();
+        if (!confirmed) {
+          void runSwaps();
+          return;
+        }
+        // One baseline read BEFORE the swaps. The reply slot is single-flight: if a
+        // Save takes it first this read times out and the baseline stays null.
+        const reply = awaitMarkdownResponse(2000);
+        editor.requestMarkdown();
+        reply
+          .then((raw) => {
+            if (aliveRef.current) {
+              baselineRef.current = restoreImagesFromEditor(raw, imageMapRef.current);
+            }
+          })
+          .catch(() => {
+            // leave baseline null
+          })
+          .finally(() => void runSwaps());
       },
-      [clearInjectTimers, runSwaps],
+      [clearInjectTimers, runSwaps, editor],
     );
 
     const tryInject = useCallback(() => {
@@ -250,7 +272,7 @@ export const WysiwygEditor = forwardRef<WysiwygEditorRef, WysiwygEditorProps>(
               'Could not confirm the note loaded into the editor — not saving, to avoid blanking it. Reopen and try again.',
             );
           }
-          return restored;
+          return resolveEditedBody({ seed: value, baseline: baselineRef.current, edited: restored });
         },
         insertImage: (rel, dataUri) => {
           if (dataUri) {
