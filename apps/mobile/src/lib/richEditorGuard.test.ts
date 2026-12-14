@@ -9,10 +9,6 @@ const BLOCKED: [string, string, RichEditorBlocker][] = [
   ["pending marker", "<!-- carnet:pending id=x -->\nbody\n<!-- /carnet:pending -->\n", "html"],
   ["reference link", "[the plan][plan]\n\n[plan]: https://x.y \"T\"\n", "reference-link"],
   ["footnote", "text[^1]\n\n[^1]: note\n", "footnote"],
-  ["wikilink", "see [[Note Name]]\n", "wikilink"],
-  ["aliased wikilink", "see [[Note|alias]]\n", "wikilink"],
-  ["embed", "![[img.png]]\n", "wikilink"],
-  ["callout", "> [!note] Callout\n> body\n", "callout"],
   ["nbsp entity", "a&nbsp;b\n", "entity"],
   ["copy entity", "&copy; 2026\n", "entity"],
   ["4-backtick fence", "````\n```\ninner\n```\n````\n", "long-fence"],
@@ -21,6 +17,10 @@ const BLOCKED: [string, string, RichEditorBlocker][] = [
 ];
 
 const SAFE: [string, string][] = [
+  ["wikilink", "see [[Note Name]]\n"],
+  ["aliased wikilink", "see [[Note|alias]]\n"],
+  ["embed", "![[img.png]]\n"],
+  ["callout", "> [!note] Callout\n> body\n"],
   ["inline formatting", "# H\n\n**bold** *it* `code`\n"],
   ["3-backtick fence", "```ts\nconst x = 1;\n```\n"],
   ["inline link", "[text](https://x.y)\n"],

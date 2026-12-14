@@ -24,15 +24,68 @@ function restoreLinks(text: string, original: string): string {
   });
 }
 
+const MD_ESCAPE = /\\([\\`*_{}[\]()#+\-.!|<>~])/g;
+const unescapeMd = (s: string): string => s.replace(MD_ESCAPE, "$1");
+
+/** Backslashes immediately before index i. */
+function backslashRun(text: string, i: number): number {
+  let n = 0;
+  while (i - n > 0 && text[i - n - 1] === "\\") n++;
+  return n;
+}
+
+/**
+ * `\[\[X\]\]` -> `[[X']]` (X' = X unescaped) only when the original has
+ * `[[X']]`. Single forward scan; a missing closer ends the scan.
+ */
+function restoreWikilinks(text: string, original: string): string {
+  const OPEN = "\\[\\[";
+  const CLOSE = "\\]\\]";
+  let out = "";
+  let pos = 0;
+  while (pos < text.length) {
+    const open = text.indexOf(OPEN, pos);
+    if (open < 0) break;
+    if (backslashRun(text, open) % 2 === 1) {
+      out += text.slice(pos, open + 1);
+      pos = open + 1;
+      continue;
+    }
+    const close = text.indexOf(CLOSE, open + OPEN.length);
+    if (close < 0) break;
+    const inner = text.slice(open + OPEN.length, close);
+    const link = `[[${unescapeMd(inner)}]]`;
+    if (!original.includes(link)) {
+      out += text.slice(pos, open + 1);
+      pos = open + 1;
+      continue;
+    }
+    out += text.slice(pos, open) + link;
+    pos = close + CLOSE.length;
+  }
+  return out + text.slice(pos);
+}
+
+const CALLOUT_LINE = /^((?:[ \t]*>)+[ \t]*)\\\[!([^\]\n]+?)\\\]/;
+
+function restoreCallout(line: string, original: string): string {
+  const m = CALLOUT_LINE.exec(line);
+  if (!m) return line;
+  const marker = `[!${unescapeMd(m[2])}]`;
+  if (!original.includes(`> ${marker}`) && !original.includes(`>${marker}`)) return line;
+  return m[1] + marker + line.slice(m[0].length);
+}
+
 function restoreOutsideCode(line: string, original: string): string {
+  line = restoreCallout(line, original);
   let out = "";
   let last = 0;
   INLINE_CODE.lastIndex = 0;
   for (let m = INLINE_CODE.exec(line); m; m = INLINE_CODE.exec(line)) {
-    out += restoreLinks(line.slice(last, m.index), original) + m[0];
+    out += restoreLinks(restoreWikilinks(line.slice(last, m.index), original), original) + m[0];
     last = m.index + m[0].length;
   }
-  return out + restoreLinks(line.slice(last), original);
+  return out + restoreLinks(restoreWikilinks(line.slice(last), original), original);
 }
 
 export function restoreFromOriginal(original: string, edited: string): string {

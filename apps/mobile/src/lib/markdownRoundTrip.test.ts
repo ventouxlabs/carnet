@@ -187,6 +187,7 @@ describe('markdown round-trip fidelity (WYSIWYG Phase 2 gate)', () => {
       'script block': '<script>alert(1)</script>\n',
       'inline html': 'press <kbd>Ctrl</kbd> and <span>x</span>\n',
       'html comment': 'a\n\n<!-- note -->\n\nb\n',
+      'underscore wikilink': 'see [[foo_bar]] and [[a_b_c|x_y]]\n',
       'carnet pending pair': '<!-- carnet:pending id=a1 -->\n\nBody\n\n<!-- /carnet:pending -->\n',
       'reference link': '[the plan][plan]\n\n[plan]: https://example.com "T"\n',
       footnote: 'text[^1]\n\n[^1]: note\n',
@@ -223,10 +224,15 @@ describe('markdown round-trip fidelity (WYSIWYG Phase 2 gate)', () => {
     });
 
     it('restoreFromOriginal reproduces bare URL, www, email and autolink fixtures', () => {
-      for (const k of ['bare url', 'bare www', 'bare email', 'autolink']) {
+      for (const k of ['bare url', 'bare www', 'bare email', 'autolink', 'wikilink', 'aliased wikilink', 'embed wikilink', 'underscore wikilink', 'callout']) {
         const f = CORPUS[k];
         expect(restoreFromOriginal(f, roundTrip(f)), k).toBe(f);
       }
+    });
+
+    it('an original with a literally escaped wikilink keeps it escaped', () => {
+      const f = 'x \\[\\[x\\]\\] y\n';
+      expect(restoreFromOriginal(f, roundTrip(f))).toBe(f);
     });
 
     it('an edit that differs from the baseline is returned as-is', () => {
