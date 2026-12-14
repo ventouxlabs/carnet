@@ -37,6 +37,9 @@ import { certainlyFencedLines, isFenceLike, renameExecutableFence } from "./sani
 import { makeCodeBlockQueriesInert } from "./sanitizeCodeBlocks";
 import { removeElement, stripTemplater } from "./sanitizeElements";
 import { makeInlineQueriesInert } from "./sanitizeInlineCode";
+import { resolveInlineQueryPrefixes, type SanitizeOptions } from "./inlineQueryPrefixes";
+
+export type { SanitizeOptions };
 import { neutralizeLinkTargets } from "./sanitizeLinks";
 
 export type NoteType = "idea" | "journal" | "person" | "shared" | "note";
@@ -88,8 +91,8 @@ const REQUIRED_KEYS: Record<NoteType, readonly string[]> = {
  * so the result is idempotent: s(s(x)) === s(x). Pure and total — never
  * returns null, never throws.
  */
-export function sanitizeMarkdown(markdown: string): string {
-  return converge(markdown, NOTE_MODE);
+export function sanitizeMarkdown(markdown: string, options?: SanitizeOptions): string {
+  return converge(markdown, NOTE_MODE, resolveInlineQueryPrefixes(options));
 }
 
 /**
@@ -102,31 +105,34 @@ export function sanitizeMarkdown(markdown: string): string {
  * header and no `# ` title writes the reply at the very top of the file, where
  * a `---` line would open live frontmatter (`dg-publish: true`).
  */
-export function sanitizeReplyBody(markdown: string): string {
-  return converge(markdown, BODY_MODE);
+export function sanitizeReplyBody(markdown: string, options?: SanitizeOptions): string {
+  return converge(markdown, BODY_MODE, resolveInlineQueryPrefixes(options));
 }
 
+type Prefixes = readonly string[];
+
 interface SanitizeMode {
-  pass: (text: string) => string;
+  pass: (text: string, prefixes: Prefixes) => string;
   /** Fail-closed result at the cap; must itself be a fixed point of `pass`. */
-  failClosed: (text: string) => string;
+  failClosed: (text: string, prefixes: Prefixes) => string;
 }
 
 const NOTE_MODE: SanitizeMode = { pass: sanitizePass, failClosed };
 const BODY_MODE: SanitizeMode = {
   pass: sanitizeBodyPass,
-  failClosed: (text) => defuseLeadingRule(neutralizeLinkTargets(structureBody(bluntTriggers(text)))),
+  failClosed: (text, prefixes) =>
+    defuseLeadingRule(neutralizeLinkTargets(structureBody(bluntTriggers(text), prefixes))),
 };
 
 /** Repeat a pass to a fixed point; fail closed at the cap. */
-function converge(markdown: string, mode: SanitizeMode): string {
+function converge(markdown: string, mode: SanitizeMode, prefixes: Prefixes): string {
   let current = markdown;
   for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const next = mode.pass(current);
+    const next = mode.pass(current, prefixes);
     if (next === current) return current;
     current = next;
   }
-  return mode.failClosed(current);
+  return mode.failClosed(current, prefixes);
 }
 
 /**
@@ -149,9 +155,9 @@ const MAX_PASSES = 8;
  * renamed, query code blocks made inert) and the link rules run once more —
  * header and body separately, as a pass sees them.
  */
-function failClosed(text: string): string {
+function failClosed(text: string, prefixes: Prefixes): string {
   const { header, body } = splitFrontmatter(bluntTriggers(text));
-  return neutralizeLinkTargets(header) + neutralizeLinkTargets(structureBody(body));
+  return neutralizeLinkTargets(header) + neutralizeLinkTargets(structureBody(body, prefixes));
 }
 
 function bluntTriggers(text: string): string {
@@ -163,12 +169,12 @@ function bluntTriggers(text: string): string {
 
 /** The line-structural body rewrites: rename executable fences, then make
  * code blocks that Dataview would run as queries inert. */
-function structureBody(body: string): string {
-  return structureBodyLines(body.split("\n")).join("\n");
+function structureBody(body: string, prefixes: Prefixes): string {
+  return structureBodyLines(body.split("\n"), prefixes).join("\n");
 }
 
-function structureBodyLines(lines: readonly string[]): string[] {
-  return makeCodeBlockQueriesInert(lines.map(renameExecutableFence));
+function structureBodyLines(lines: readonly string[], prefixes: Prefixes): string[] {
+  return makeCodeBlockQueriesInert(lines.map(renameExecutableFence), prefixes);
 }
 
 /**
@@ -180,15 +186,15 @@ function structureBodyLines(lines: readonly string[]): string[] {
  * so it must die EVERYWHERE — inside ```js/```html/```dataviewjs bodies and the
  * frontmatter too. Strip it globally before anything is preserved verbatim.
  */
-function sanitizePass(markdown: string): string {
+function sanitizePass(markdown: string, prefixes: Prefixes): string {
   const text = normalizeAndStripTemplater(markdown);
   const { header, body } = splitFrontmatter(text);
-  return header ? sanitizeHeader(header) + sanitizeBody(body) : sanitizeBody(text);
+  return header ? sanitizeHeader(header, prefixes) + sanitizeBody(body, prefixes) : sanitizeBody(text, prefixes);
 }
 
 /** One body-only pass: no header split, leading `---` defused. */
-function sanitizeBodyPass(markdown: string): string {
-  return sanitizeBody(defuseLeadingRule(normalizeAndStripTemplater(markdown)));
+function sanitizeBodyPass(markdown: string, prefixes: Prefixes): string {
+  return sanitizeBody(defuseLeadingRule(normalizeAndStripTemplater(markdown)), prefixes);
 }
 
 function normalizeAndStripTemplater(markdown: string): string {
@@ -220,12 +226,12 @@ function defuseLeadingRule(text: string): string {
  * anyway, and a fence line here used to flip the body scan's fence parity so
  * the whole body shipped unsanitized.
  */
-function sanitizeHeader(header: string): string {
+function sanitizeHeader(header: string, prefixes: Prefixes): string {
   const closedByNewline = header.endsWith("\n");
   const lines = (closedByNewline ? header.slice(0, -1) : header).split("\n");
   const inner = lines
     .slice(1, -1)
-    .map(neutralizeSegment)
+    .map((line) => neutralizeSegment(line, prefixes))
     .filter((line) => !line.trimStart().startsWith("---") && !isFenceLike(line));
   return ["---", ...inner, "---"].join("\n") + (closedByNewline ? "\n" : "");
 }
@@ -234,8 +240,8 @@ function sanitizeHeader(header: string): string {
  * neutralize every line that is not certainly inside a fenced code block, one
  * contiguous text run at a time (so multi-line constructs such as a
  * `<script>` body are seen whole). */
-function sanitizeBody(body: string): string {
-  const lines = structureBodyLines(body.split("\n"));
+function sanitizeBody(body: string, prefixes: Prefixes): string {
+  const lines = structureBodyLines(body.split("\n"), prefixes);
   const fenced = certainlyFencedLines(lines);
   const runs: Array<{ fenced: boolean; lines: string[] }> = [];
   lines.forEach((line, i) => {
@@ -244,13 +250,13 @@ function sanitizeBody(body: string): string {
     else runs.push({ fenced: fenced[i], lines: [line] });
   });
   return runs
-    .map((run) => (run.fenced ? run.lines.join("\n") : neutralizeSegment(run.lines.join("\n"))))
+    .map((run) => (run.fenced ? run.lines.join("\n") : neutralizeSegment(run.lines.join("\n"), prefixes)))
     .join("\n");
 }
 
 /** Everything that neutralizes a non-code text segment. */
-function neutralizeSegment(text: string): string {
-  return makeInlineQueriesInert(neutralizeText(text));
+function neutralizeSegment(text: string, prefixes: Prefixes): string {
+  return makeInlineQueriesInert(neutralizeText(text), prefixes);
 }
 
 /**
@@ -393,6 +399,7 @@ export function filterFrontmatterKeys(markdown: string, noteType: NoteType): str
 export function sanitizeAndNormalize(
   markdown: string,
   noteType: NoteType,
+  options?: SanitizeOptions,
 ): string | null {
-  return normalizeFrontmatter(sanitizeMarkdown(markdown), noteType);
+  return normalizeFrontmatter(sanitizeMarkdown(markdown, options), noteType);
 }

@@ -13,10 +13,23 @@
  */
 
 import { certainOpener, closesFence, containerFence, type Fence } from "./sanitizeFences";
-import { INERT_MARKER } from "./sanitizeInlineCode";
+import { DEFAULT_INLINE_QUERY_PREFIXES, INERT_MARKER } from "./inlineQueryPrefixes";
 
 /** Container prefix (whitespace, `>`), then a Dataview query prefix. */
-const QUERY_LINE = /^((?:\s|>)*)(?=\$?=)/;
+const LEAD = /^(?:\s|>)*/;
+
+/** Put the inert marker after the container prefix, before the query. */
+function insertAt(line: string): string {
+  const lead = LEAD.exec(line)?.[0] ?? "";
+  return lead + INERT_MARKER + line.slice(lead.length);
+}
+
+/** True when the line, past leading whitespace and `>`, starts with a prefix. */
+function isQueryLine(line: string, prefixes: readonly string[]): boolean {
+  const lead = LEAD.exec(line)?.[0] ?? "";
+  const rest = line.slice(lead.length);
+  return prefixes.some((p) => rest.startsWith(p));
+}
 
 /** Whitespace and `>` quoting before a line's content. */
 const CONTAINER_PREFIX = /^(?:\s|>)*/;
@@ -101,11 +114,14 @@ function firstContentLines(lines: readonly string[]): Set<number> {
 }
 
 /** Insert the inert marker at the first content line of every code block
- * whose text, trimmed, starts with `=` or `$=`. */
-export function makeCodeBlockQueriesInert(lines: readonly string[]): string[] {
-  if (!lines.some((line) => QUERY_LINE.test(line))) return [...lines];
+ * whose text, trimmed, starts with a query prefix (`=` / `$=` plus any custom ones). */
+export function makeCodeBlockQueriesInert(
+  lines: readonly string[],
+  prefixes: readonly string[] = DEFAULT_INLINE_QUERY_PREFIXES,
+): string[] {
+  if (!lines.some((line) => isQueryLine(line, prefixes))) return [...lines];
   const firsts = firstContentLines(lines);
   return lines.map((line, i) =>
-    firsts.has(i) && QUERY_LINE.test(line) ? line.replace(QUERY_LINE, `$1${INERT_MARKER}`) : line,
+    firsts.has(i) && isQueryLine(line, prefixes) ? insertAt(line) : line,
   );
 }
