@@ -135,7 +135,7 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
   const [attachingPhoto, setAttachingPhoto] = useState(false);
   const [attachPhotoError, setAttachPhotoError] = useState<string | null>(null);
   const [photoAttached, setPhotoAttached] = useState(false);
-  const { karakeepConfigured, richEditorEnabled } = useNoteDetailSettings();
+  const { karakeepConfigured, richEditorOptIn } = useNoteDetailSettings();
   // Guard against fast double-taps on Delete — the in-flight archive can
   // race with a second handler call and produce a confusing UI state.
   const deletingRef = useRef(false);
@@ -173,7 +173,7 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
     entryTitle: entry.title,
     profileId,
     rootOverride: noteRoot,
-    richEditorEnabled,
+    richEditorOptIn,
     onBodyChange: setBody,
   });
   const karakeep = useKarakeepExport({

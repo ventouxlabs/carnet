@@ -50,7 +50,7 @@ function settings(overrides: Partial<Settings> = {}): Settings {
     persistentNotificationEnabled: true,
     autoTranscribeOnSave: true,
     useExistingTagsForAutoTag: true,
-    richEditorEnabled: true,
+    richEditorOptIn: true,
     previewBeforeSave: true,
     captureFolderPath: "/storage/emulated/0/carnet",
     promptOverrides: { idea: "Keep it brief" },

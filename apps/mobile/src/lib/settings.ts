@@ -164,9 +164,11 @@ export interface Settings {
    * granted folder rarely holds `.obsidian`. Validated on load. */
   dataviewInlinePrefixes?: string[];
   /** When true, RecentDetail note editing uses the experimental WYSIWYG (TenTap)
-   * editor instead of the markdown TextInput + toolbar. Default false — off
-   * until on-device round-trip fidelity is signed off. */
-  richEditorEnabled: boolean;
+   * editor instead of the markdown TextInput + toolbar. Default false: it
+   * rewrites `_`, `<`, `&` and some links on save. Replaces the old
+   * `richEditorEnabled` key, which was stored as true with no switch to change
+   * it, so the new name turns it off for existing installs too. */
+  richEditorOptIn: boolean;
   /**
    * When true, Idea captures restore the old blocking flow: enrich → preview →
    * Save tap → write. Default false, i.e. save-first is the default — the raw
@@ -208,7 +210,7 @@ interface PersistedSettings {
   autoTranscribeOnSave: boolean;
   useExistingTagsForAutoTag: boolean;
   dataviewInlinePrefixes: string[];
-  richEditorEnabled: boolean;
+  richEditorOptIn: boolean;
   previewBeforeSave: boolean;
   vaultProfiles: VaultProfile[];
   activeVaultProfileId: string;
@@ -247,7 +249,7 @@ const DEFAULT_PERSISTED: PersistedSettings = {
   autoTranscribeOnSave: false,
   useExistingTagsForAutoTag: true,
   dataviewInlinePrefixes: [],
-  richEditorEnabled: true,
+  richEditorOptIn: false,
   previewBeforeSave: false,
   vaultProfiles: [defaultVaultProfile()],
   activeVaultProfileId: "default",
@@ -460,7 +462,7 @@ async function readPersisted(): Promise<PersistedSettings> {
         autoTranscribeOnSave: false,
         useExistingTagsForAutoTag: true,
         dataviewInlinePrefixes: [],
-        richEditorEnabled: true,
+        richEditorOptIn: false,
         previewBeforeSave: false,
         vaultProfiles: [defaultVaultProfile(legacy.captureFolderPath ?? "")],
         activeVaultProfileId: "default",
@@ -508,7 +510,7 @@ async function writePersisted(settings: PersistedSettings): Promise<void> {
     autoTranscribeOnSave: settings.autoTranscribeOnSave,
     useExistingTagsForAutoTag: settings.useExistingTagsForAutoTag,
     dataviewInlinePrefixes: sanitizeCustomPrefixes(settings.dataviewInlinePrefixes),
-    richEditorEnabled: settings.richEditorEnabled,
+    richEditorOptIn: settings.richEditorOptIn,
     previewBeforeSave: settings.previewBeforeSave,
     vaultProfiles: vaultState.profiles,
     activeVaultProfileId: vaultState.activeProfileId,
@@ -560,7 +562,7 @@ export async function getSettings(): Promise<Settings> {
     autoTranscribeOnSave: persisted.autoTranscribeOnSave,
     useExistingTagsForAutoTag: persisted.useExistingTagsForAutoTag,
     dataviewInlinePrefixes: persisted.dataviewInlinePrefixes,
-    richEditorEnabled: persisted.richEditorEnabled,
+    richEditorOptIn: persisted.richEditorOptIn,
     previewBeforeSave: persisted.previewBeforeSave,
     vaultProfiles: persisted.vaultProfiles,
     activeVaultProfileId: persisted.activeVaultProfileId,
@@ -622,7 +624,7 @@ export async function savePersistedOnly(settings: Settings): Promise<void> {
     autoTranscribeOnSave: settings.autoTranscribeOnSave,
     useExistingTagsForAutoTag: settings.useExistingTagsForAutoTag,
     dataviewInlinePrefixes: sanitizeCustomPrefixes(settings.dataviewInlinePrefixes),
-    richEditorEnabled: settings.richEditorEnabled,
+    richEditorOptIn: settings.richEditorOptIn,
     previewBeforeSave: settings.previewBeforeSave,
     vaultProfiles: settings.vaultProfiles ?? [defaultVaultProfile(settings.captureFolderPath)],
     activeVaultProfileId: settings.activeVaultProfileId ?? "default",

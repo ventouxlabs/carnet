@@ -29,7 +29,7 @@ export interface FormState {
   useExistingTagsForAutoTag: boolean;
   /** Comma-separated text of Settings.dataviewInlinePrefixes. */
   dataviewPrefixesText: string;
-  richEditorEnabled: boolean;
+  richEditorOptIn: boolean;
   previewBeforeSave: boolean;
   captureFolderPath: string;
   promptOverrides: PromptOverrides;
@@ -83,7 +83,7 @@ export function composeSettingsForSave(
     autoTranscribeOnSave: form.autoTranscribeOnSave,
     useExistingTagsForAutoTag: form.useExistingTagsForAutoTag,
     dataviewInlinePrefixes: parsePrefixesText(form.dataviewPrefixesText),
-    richEditorEnabled: form.richEditorEnabled,
+    richEditorOptIn: form.richEditorOptIn,
     previewBeforeSave: form.previewBeforeSave,
     vaultProfiles: currentSettings.vaultProfiles,
     activeVaultProfileId: currentSettings.activeVaultProfileId,
@@ -111,7 +111,7 @@ export function formStateFromSettings(
     autoTranscribeOnSave: s.autoTranscribeOnSave,
     useExistingTagsForAutoTag: s.useExistingTagsForAutoTag,
     dataviewPrefixesText: (s.dataviewInlinePrefixes ?? []).join(", "),
-    richEditorEnabled: s.richEditorEnabled,
+    richEditorOptIn: s.richEditorOptIn,
     previewBeforeSave: s.previewBeforeSave,
     captureFolderPath: s.captureFolderPath,
     promptOverrides: s.promptOverrides,

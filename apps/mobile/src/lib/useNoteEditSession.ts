@@ -48,7 +48,7 @@ export interface UseNoteEditSessionArgs {
   /** Immutable root captured by the route, never the currently active profile. */
   rootOverride: Root;
   /** Rich (WYSIWYG) editor vs the raw markdown textarea. */
-  richEditorEnabled: boolean;
+  richEditorOptIn: boolean;
   /** Adopt the newly-written markdown after a successful save. */
   onBodyChange: (next: string) => void;
 }
@@ -105,12 +105,12 @@ export function useNoteEditSession({
   entryTitle,
   profileId,
   rootOverride,
-  richEditorEnabled,
+  richEditorOptIn,
   onBodyChange,
 }: UseNoteEditSessionArgs): NoteEditSession {
   const [editMode, setEditMode] = useState(false);
-  const richFallback = richEditorEnabled ? richEditorBlocker(body) : null;
-  const richEditing = richEditorEnabled && !richFallback;
+  const richFallback = richEditorOptIn ? richEditorBlocker(body) : null;
+  const richEditing = richEditorOptIn && !richFallback;
   const [draft, setDraft] = useState<string>("");
   const [editError, setEditError] = useState<string | null>(null);
   const [discardVisible, setDiscardVisible] = useState(false);

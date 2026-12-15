@@ -60,7 +60,7 @@ function baseSettings(overrides: Partial<Settings> = {}): Settings {
     persistentNotificationEnabled: false,
     autoTranscribeOnSave: false,
     useExistingTagsForAutoTag: true,
-    richEditorEnabled: true,
+    richEditorOptIn: true,
     previewBeforeSave: false,
     captureFolderPath: "",
     promptOverrides: {},
@@ -236,13 +236,13 @@ describe("SettingsScreen", () => {
 
     await waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
 
-    // Switches render in JSX order: AI-behavior's three switches
-    // (autoTranscribeOnSave, previewBeforeSave, useExistingTagsForAutoTag),
-    // then Capture surfaces' persistent-notification switch — index 3 is the
-    // one under test.
+    // Switches render in JSX order: AI-behavior's four switches
+    // (autoTranscribeOnSave, previewBeforeSave, useExistingTagsForAutoTag,
+    // richEditorOptIn), then Capture surfaces' persistent-notification switch —
+    // index 4 is the one under test.
     const switches = screen.getAllByRole("switch") as HTMLInputElement[];
-    expect(switches).toHaveLength(4);
-    expect(switches[3].checked).toBe(false);
+    expect(switches).toHaveLength(5);
+    expect(switches[4].checked).toBe(false);
   });
 
   it("keeps the JS-side hint (does NOT adopt reconciled OFF) when the force-stop itself rejects", async () => {
