@@ -727,6 +727,27 @@ export default function SettingsScreen() {
           of adding "development" alongside it. It can still create a new tag
           when nothing fits.
         </HelperText>
+        <List.Item
+          title="Rich text editor (beta)"
+          description={
+            form.richEditorOptIn
+              ? "On — saving can rewrite parts of a note"
+              : "Off — notes are edited as Markdown"
+          }
+          left={(p) => <List.Icon {...p} icon="format-text" />}
+          right={() => (
+            <Switch
+              accessibilityLabel="Rich text editor (beta)"
+              value={form.richEditorOptIn}
+              onValueChange={(next) => update({ richEditorOptIn: next })}
+            />
+          )}
+          style={styles.notificationRow}
+        />
+        <HelperText type="info" visible>
+          Experimental. An edited save can change underscores, {"<"} and &amp; signs,
+          math, custom checkboxes and some links. Leave off for notes you care about.
+        </HelperText>
         <TextInput
           {...caretProps(theme)}
           label="Extra Dataview inline prefixes, comma-separated"

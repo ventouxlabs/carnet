@@ -83,7 +83,7 @@ vi.mock("./settings", () => ({
     captureFolderPath: "",
     persistentNotificationEnabled: false,
     autoTranscribeOnSave: false,
-    richEditorEnabled: false,
+    richEditorOptIn: false,
     previewBeforeSave: false,
     promptOverrides: {},
     karakeepUrl: "",

@@ -10,7 +10,7 @@ import { useNoteDetailSettings } from "./useNoteDetailSettings";
 type Settings = Awaited<ReturnType<typeof getSettings>>;
 
 function settings(over: Partial<Settings>): Settings {
-  return { richEditorEnabled: true, karakeepUrl: "", ...over } as Settings;
+  return { richEditorOptIn: true, karakeepUrl: "", ...over } as Settings;
 }
 
 beforeEach(() => {
@@ -25,7 +25,7 @@ describe("useNoteDetailSettings", () => {
 
     expect(result.current).toEqual({
       karakeepConfigured: false,
-      richEditorEnabled: true,
+      richEditorOptIn: false,
     });
   });
 
@@ -48,12 +48,12 @@ describe("useNoteDetailSettings", () => {
     expect(result.current.karakeepConfigured).toBe(false);
   });
 
-  it("reflects the persisted rich-editor flag when it is off", async () => {
-    vi.mocked(getSettings).mockResolvedValue(settings({ richEditorEnabled: false }));
+  it("reflects the persisted rich-editor opt-in", async () => {
+    vi.mocked(getSettings).mockResolvedValue(settings({ richEditorOptIn: true }));
 
     const { result } = renderHook(() => useNoteDetailSettings());
 
-    await waitFor(() => expect(result.current.richEditorEnabled).toBe(false));
+    await waitFor(() => expect(result.current.richEditorOptIn).toBe(true));
   });
 
   // The effect's `active` unmount guard is deliberately untested: React 18
@@ -70,7 +70,7 @@ describe("useNoteDetailSettings", () => {
     await waitFor(() => expect(vi.mocked(getSettings)).toHaveBeenCalled());
     expect(result.current).toEqual({
       karakeepConfigured: false,
-      richEditorEnabled: true,
+      richEditorOptIn: false,
     });
   });
 });

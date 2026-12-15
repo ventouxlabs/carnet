@@ -75,7 +75,7 @@ vi.mock("../lib/storage", () => ({
 
 vi.mock("../lib/settings", () => ({
   getSettings: vi.fn(async () => ({
-    richEditorEnabled: true,
+    richEditorOptIn: true,
     karakeepUrl: "",
   })),
 }));

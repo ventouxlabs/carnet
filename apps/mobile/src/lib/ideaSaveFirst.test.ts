@@ -40,7 +40,7 @@ vi.mock("./settings", () => ({
     persistentNotificationEnabled: false,
     autoTranscribeOnSave: false,
     useExistingTagsForAutoTag: true,
-    richEditorEnabled: false,
+    richEditorOptIn: false,
     previewBeforeSave: false,
     promptOverrides: {},
     karakeepUrl: "",

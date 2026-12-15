@@ -18,19 +18,19 @@ import { getSettings } from "./settings";
 
 export interface NoteDetailSettings {
   karakeepConfigured: boolean;
-  richEditorEnabled: boolean;
+  richEditorOptIn: boolean;
 }
 
 export function useNoteDetailSettings(): NoteDetailSettings {
   const [karakeepConfigured, setKarakeepConfigured] = useState(false);
-  const [richEditorEnabled, setRichEditorEnabled] = useState(true);
+  const [richEditorOptIn, setRichEditorOptIn] = useState(false);
 
   useEffect(() => {
     let active = true;
     getSettings()
       .then((s) => {
         if (!active) return;
-        setRichEditorEnabled(s.richEditorEnabled);
+        setRichEditorOptIn(s.richEditorOptIn);
         setKarakeepConfigured(s.karakeepUrl.trim().length > 0);
       })
       .catch(() => undefined);
@@ -41,5 +41,5 @@ export function useNoteDetailSettings(): NoteDetailSettings {
 
   // Fresh object every render — callers must destructure (as RecentDetailScreen
   // does) rather than put the returned object itself in a dep array.
-  return { karakeepConfigured, richEditorEnabled };
+  return { karakeepConfigured, richEditorOptIn };
 }

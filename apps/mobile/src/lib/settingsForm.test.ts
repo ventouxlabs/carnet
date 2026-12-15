@@ -35,7 +35,7 @@ const baseForm: FormState = {
   autoTranscribeOnSave: false,
   useExistingTagsForAutoTag: true,
   dataviewPrefixesText: "",
-  richEditorEnabled: true,
+  richEditorOptIn: true,
   previewBeforeSave: false,
   captureFolderPath: "content://tree/primary%3AObsidian",
   promptOverrides: { idea: "custom idea prompt" },
@@ -62,7 +62,7 @@ function baseSettings(overrides: Partial<Settings> = {}): Settings {
     persistentNotificationEnabled: false,
     autoTranscribeOnSave: false,
     useExistingTagsForAutoTag: true,
-    richEditorEnabled: true,
+    richEditorOptIn: true,
     previewBeforeSave: false,
     captureFolderPath: "",
     promptOverrides: {},
@@ -81,7 +81,7 @@ describe("composeSettingsForSave", () => {
     expect(next.localLlmApiKey).toBe("");
     expect(next.persistentNotificationEnabled).toBe(true);
     expect(next.autoTranscribeOnSave).toBe(false);
-    expect(next.richEditorEnabled).toBe(true);
+    expect(next.richEditorOptIn).toBe(true);
     expect(next.previewBeforeSave).toBe(false);
     expect(next.captureFolderPath).toBe("content://tree/primary%3AObsidian");
     expect(next.promptOverrides).toEqual({ idea: "custom idea prompt" });
@@ -265,7 +265,7 @@ describe("formStateFromSettings", () => {
       autoTranscribeOnSave: true,
       useExistingTagsForAutoTag: true,
       dataviewPrefixesText: "",
-      richEditorEnabled: true,
+      richEditorOptIn: true,
       previewBeforeSave: true,
       captureFolderPath: "/storage/emulated/0/carnet",
       promptOverrides: { idea: "custom" },

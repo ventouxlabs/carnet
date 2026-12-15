@@ -37,7 +37,7 @@ export interface SettingsTransfer {
     useExistingTagsForAutoTag?: boolean;
     /** Optional for the same reason: exports before this field must still import. */
     dataviewInlinePrefixes?: string[];
-    richEditorEnabled: boolean;
+    richEditorOptIn: boolean;
     previewBeforeSave: boolean;
     captureFolderPath: string;
     promptOverrides: Settings["promptOverrides"];
@@ -66,7 +66,7 @@ export function serializeSettingsTransfer(
       autoTranscribeOnSave: settings.autoTranscribeOnSave,
       useExistingTagsForAutoTag: settings.useExistingTagsForAutoTag,
       dataviewInlinePrefixes: sanitizeCustomPrefixes(settings.dataviewInlinePrefixes),
-      richEditorEnabled: settings.richEditorEnabled,
+      richEditorOptIn: settings.richEditorOptIn,
       previewBeforeSave: settings.previewBeforeSave,
       captureFolderPath: settings.captureFolderPath,
       promptOverrides: { ...settings.promptOverrides },
@@ -126,7 +126,7 @@ export function parseSettingsTransfer(raw: string): ImportedSettings {
     // Invalid entries are dropped, not rejected: a bad prefix must not make
     // the whole export unimportable.
     dataviewInlinePrefixes: sanitizeCustomPrefixes(settings.dataviewInlinePrefixes),
-    richEditorEnabled: settings.richEditorEnabled,
+    richEditorOptIn: settings.richEditorOptIn ?? false,
     previewBeforeSave: settings.previewBeforeSave,
     // SAF grants are package-scoped and therefore invalid in a new app.
     captureFolderPath: settings.captureFolderPath.startsWith("content://")
@@ -214,7 +214,8 @@ function isValidSettingsShape(value: Record<string, unknown>): value is Imported
       typeof value.useExistingTagsForAutoTag === "boolean") &&
     (value.dataviewInlinePrefixes === undefined ||
       Array.isArray(value.dataviewInlinePrefixes)) &&
-    typeof value.richEditorEnabled === "boolean" &&
+    (value.richEditorOptIn === undefined ||
+      typeof value.richEditorOptIn === "boolean") &&
     typeof value.previewBeforeSave === "boolean" &&
     typeof value.captureFolderPath === "string" &&
     isPromptOverrides(value.promptOverrides) &&

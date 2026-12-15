@@ -55,7 +55,7 @@ function setup(overrides: Partial<Parameters<typeof useNoteEditSession>[0]> = {}
         entryTitle: "Draft Survival Test",
         profileId: "vault-a",
         rootOverride: ROOT,
-        richEditorEnabled: false,
+        richEditorOptIn: false,
         onBodyChange,
         ...props,
       }),
@@ -119,7 +119,7 @@ describe("entering and leaving edit mode", () => {
   });
 
   it("seeds the rich editor with the BODY ONLY and the frontmatter tags as chips", () => {
-    const { result } = setup({ richEditorEnabled: true });
+    const { result } = setup({ richEditorOptIn: true });
     act(() => result.current.enterEdit());
     expect(result.current.wysiwygSeed).toBe(NOTE_BODY);
     expect(result.current.wysiwygSeed).not.toContain("---");
@@ -145,7 +145,7 @@ describe("entering and leaving edit mode", () => {
   });
 
   it("treats any rich-editor session as dirty (the WebView can't be diffed cheaply)", () => {
-    const { result } = setup({ richEditorEnabled: true });
+    const { result } = setup({ richEditorOptIn: true });
     expect(result.current.isDirty).toBe(false);
     act(() => result.current.enterEdit());
     expect(result.current.isDirty).toBe(true);
@@ -185,7 +185,7 @@ describe("entering and leaving edit mode", () => {
 
   it("replays the blocked navigation only after the discard is confirmed", () => {
     const replay = vi.fn();
-    const { result } = setup({ richEditorEnabled: true });
+    const { result } = setup({ richEditorOptIn: true });
     act(() => result.current.enterEdit());
     act(() => result.current.showDiscardPrompt(replay));
     expect(result.current.discardVisible).toBe(true);
@@ -198,7 +198,7 @@ describe("entering and leaving edit mode", () => {
 
   it("drops a pending replay when the user keeps editing", () => {
     const replay = vi.fn();
-    const { result } = setup({ richEditorEnabled: true });
+    const { result } = setup({ richEditorOptIn: true });
     act(() => result.current.enterEdit());
     act(() => result.current.showDiscardPrompt(replay));
     act(() => result.current.keepEditing());
@@ -209,7 +209,7 @@ describe("entering and leaving edit mode", () => {
   });
 
   it("clears the tag chips on exit so they cannot leak into the next session", () => {
-    const { result } = setup({ richEditorEnabled: true });
+    const { result } = setup({ richEditorOptIn: true });
     act(() => result.current.enterEdit());
     expect(result.current.editTags).toEqual(["qa-test"]);
     act(() => result.current.setEditTags(["qa-test", "scratch"]));
@@ -276,7 +276,7 @@ describe("toolbar editing", () => {
 
   it("writes nothing into the rich editor when the picker is cancelled", async () => {
     vi.mocked(pickAndWriteVaultImage).mockResolvedValue(null);
-    const { result } = setup({ richEditorEnabled: true });
+    const { result } = setup({ richEditorOptIn: true });
     act(() => result.current.enterEdit());
     const { insertImage } = mountEditor(result, NOTE_BODY);
     await act(async () => {
@@ -302,7 +302,7 @@ describe("toolbar editing", () => {
       rel: "../Photos/shot.jpg",
       dataUri: "data:image/jpeg;base64,AAA",
     } as Awaited<ReturnType<typeof pickAndWriteVaultImage>>);
-    const { result } = setup({ richEditorEnabled: true });
+    const { result } = setup({ richEditorOptIn: true });
     act(() => result.current.enterEdit());
     const { insertImage } = mountEditor(result, NOTE_BODY);
     await act(async () => {
@@ -493,7 +493,7 @@ describe("markdown save", () => {
 
 describe("rich (WYSIWYG) save", () => {
   it("reattaches the stashed frontmatter header byte-exact ahead of the edited body", async () => {
-    const { result, onBodyChange } = setup({ richEditorEnabled: true });
+    const { result, onBodyChange } = setup({ richEditorOptIn: true });
     act(() => result.current.enterEdit());
     mountEditor(result, "# Draft Survival Test\n\nEdited in the WebView.\n");
     await act(async () => {
@@ -513,7 +513,7 @@ describe("rich (WYSIWYG) save", () => {
   });
 
   it("skips the write entirely when the editor returns the on-disk content", async () => {
-    const { result, onBodyChange } = setup({ richEditorEnabled: true });
+    const { result, onBodyChange } = setup({ richEditorOptIn: true });
     act(() => result.current.enterEdit());
     mountEditor(result, NOTE_BODY);
     await act(async () => {
@@ -527,7 +527,7 @@ describe("rich (WYSIWYG) save", () => {
   });
 
   it("rewrites the tags line and invalidates the index when chips change", async () => {
-    const { result } = setup({ richEditorEnabled: true });
+    const { result } = setup({ richEditorOptIn: true });
     act(() => result.current.enterEdit());
     mountEditor(result, NOTE_BODY);
     act(() => result.current.setEditTags(["qa-test", "added"]));
@@ -546,7 +546,7 @@ describe("rich (WYSIWYG) save", () => {
   });
 
   it("reports a bridge failure instead of hanging on a disabled Save", async () => {
-    const { result } = setup({ richEditorEnabled: true });
+    const { result } = setup({ richEditorOptIn: true });
     act(() => result.current.enterEdit());
     mountEditor(result, new Error("getMarkdown timed out"));
     await act(async () => {
@@ -560,7 +560,7 @@ describe("rich (WYSIWYG) save", () => {
   });
 
   it("errors rather than writing when Save is tapped before the editor mounts", async () => {
-    const { result } = setup({ richEditorEnabled: true });
+    const { result } = setup({ richEditorOptIn: true });
     act(() => result.current.enterEdit());
     await act(async () => {
       await result.current.handleSaveWysiwyg();
@@ -570,7 +570,7 @@ describe("rich (WYSIWYG) save", () => {
   });
 
   it("renames the recents row from the SAVED markdown's heading", async () => {
-    const { result } = setup({ richEditorEnabled: true });
+    const { result } = setup({ richEditorOptIn: true });
     act(() => result.current.enterEdit());
     mountEditor(result, "# Renamed In WebView\n\nBody.\n");
     await act(async () => {
@@ -589,7 +589,7 @@ describe("rich (WYSIWYG) save", () => {
   it("preserves a hand-written, non-canonical header BYTE-FOR-BYTE on a body-only edit", async () => {
     const { result, onBodyChange } = setup({
       body: BLOCK_NOTE,
-      richEditorEnabled: true,
+      richEditorOptIn: true,
     });
     act(() => result.current.enterEdit());
     // The chips seed from the block list, so the tag SET is unchanged and the
@@ -616,7 +616,7 @@ describe("rich (WYSIWYG) save", () => {
   });
 
   it("skips the write entirely for a non-canonical header when nothing changed", async () => {
-    const { result } = setup({ body: BLOCK_NOTE, richEditorEnabled: true });
+    const { result } = setup({ body: BLOCK_NOTE, richEditorOptIn: true });
     act(() => result.current.enterEdit());
     mountEditor(result, NOTE_BODY);
     await act(async () => {
@@ -635,7 +635,7 @@ describe("a note with a table", () => {
   const TABLE_NOTE = "---\ntags: [a]\n---\n| a | b |\n|---|---|\n| 1 | 2 |\n";
 
   it("opens in the markdown editor even with the rich editor enabled", () => {
-    const { result } = setup({ body: TABLE_NOTE, richEditorEnabled: true });
+    const { result } = setup({ body: TABLE_NOTE, richEditorOptIn: true });
     act(() => result.current.enterEdit());
     expect(result.current.richEditing).toBe(false);
     expect(result.current.richFallback).toBe("table");
@@ -645,7 +645,7 @@ describe("a note with a table", () => {
 
   it("keeps a note with a carnet pending marker in the markdown editor", () => {
     const pending = HEADER + "<!-- carnet:pending id=a1 -->\nBody\n<!-- /carnet:pending -->\n";
-    const { result } = setup({ body: pending, richEditorEnabled: true });
+    const { result } = setup({ body: pending, richEditorOptIn: true });
     act(() => result.current.enterEdit());
     expect(result.current.richEditing).toBe(false);
     expect(result.current.richFallback).toBe("html");
@@ -654,7 +654,7 @@ describe("a note with a table", () => {
   it("does not count a frontmatter-only URL against rich editing", () => {
     const { result } = setup({
       body: "---\nsource: https://a.b\n---\n# T\n",
-      richEditorEnabled: true,
+      richEditorOptIn: true,
     });
     act(() => result.current.enterEdit());
     expect(result.current.richEditing).toBe(true);
@@ -662,7 +662,7 @@ describe("a note with a table", () => {
   });
 
   it("leaves other notes in the rich editor", () => {
-    const { result } = setup({ richEditorEnabled: true });
+    const { result } = setup({ richEditorOptIn: true });
     act(() => result.current.enterEdit());
     expect(result.current.richEditing).toBe(true);
     expect(result.current.richFallback).toBeNull();

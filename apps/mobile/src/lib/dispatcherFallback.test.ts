@@ -47,7 +47,7 @@ const { BASE_SETTINGS } = vi.hoisted(() => ({
     persistentNotificationEnabled: false,
     autoTranscribeOnSave: false,
     useExistingTagsForAutoTag: true,
-    richEditorEnabled: false,
+    richEditorOptIn: false,
     previewBeforeSave: false,
     captureFolderPath: "",
     promptOverrides: {},
