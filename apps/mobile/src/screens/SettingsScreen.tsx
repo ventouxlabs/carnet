@@ -722,6 +722,11 @@ export default function SettingsScreen() {
           )}
           style={styles.notificationRow}
         />
+        <HelperText type="info" visible>
+          Shows the AI the tags already in your vault so it reuses "dev" instead
+          of adding "development" alongside it. It can still create a new tag
+          when nothing fits.
+        </HelperText>
         <List.Item
           title="Rich text editor (beta)"
           description={
@@ -742,11 +747,6 @@ export default function SettingsScreen() {
         <HelperText type="info" visible>
           Experimental. An edited save can change underscores, {"<"} and &amp; signs,
           math, custom checkboxes and some links. Leave off for notes you care about.
-        </HelperText>
-        <HelperText type="info" visible>
-          Shows the AI the tags already in your vault so it reuses "dev" instead
-          of adding "development" alongside it. It can still create a new tag
-          when nothing fits.
         </HelperText>
         <TextInput
           {...caretProps(theme)}
