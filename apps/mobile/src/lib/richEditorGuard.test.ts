@@ -63,3 +63,21 @@ describe("richEditorBlocker", () => {
     expect(Date.now() - t).toBeLessThan(3000);
   });
 });
+
+describe('horizontal rules the editor cannot write back safely', () => {
+  it.each([
+    ['in a list item', '- item\n\n  ---\n\nnext'],
+    ['in a quoted list item', '> - a\n>\n>   ---'],
+    ['opening a note with no frontmatter', '***\nquote\n***'],
+  ])('blocks a rule %s', (_name, markdown) => {
+    expect(richEditorBlocker(markdown)).toBe('rule');
+  });
+
+  it.each([
+    ['between paragraphs', 'a\n\n---\n\nb'],
+    ['first in the body, after frontmatter', '---\ntags: [a]\n---\n***\n\nb'],
+    ['inside a quote', '> a\n>\n> ---'],
+  ])('allows a rule %s', (_name, markdown) => {
+    expect(richEditorBlocker(markdown)).toBeNull();
+  });
+});
