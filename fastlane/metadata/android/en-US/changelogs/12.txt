@@ -1,0 +1,3 @@
+- The rich text editor is now off by default, because saving could change your notes. Switch it back on in Settings.
+- Safer note editing: horizontal rules, links, wikilinks and callouts are kept.
+- Fixes for blockquote colors, citation labels and attachment writes; custom Dataview prefixes.
