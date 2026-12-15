@@ -23,6 +23,7 @@ const FALLBACK_NOTICE: Record<RichEditorBlocker, string> = {
     "This note has a nested or tilde code fence, which the rich text editor would rewrite. Editing as Markdown instead.",
   "list-indent":
     "This note has list indentation the rich text editor would change. Editing as Markdown instead.",
+  rule: "This note has a horizontal rule the rich text editor would change. Editing as Markdown instead.",
 };
 
 interface NoteMarkdownEditCardProps {

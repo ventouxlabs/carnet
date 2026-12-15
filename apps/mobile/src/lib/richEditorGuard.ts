@@ -17,7 +17,8 @@ export type RichEditorBlocker =
   | "footnote"
   | "entity"
   | "long-fence"
-  | "list-indent";
+  | "list-indent"
+  | "rule";
 
 // Every pattern below is linear-time: no nested or overlapping unbounded
 // quantifiers, and anything that needs a scan is a single pass over the lines.
@@ -33,6 +34,10 @@ const FOOTNOTE = /\[\^/;
 const ENTITY = /&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});/;
 /** A fence longer than three backticks, or any tilde fence (rewritten to ```). */
 const LONG_FENCE = /^[ \t]*(?:`{4,}|~{3,})/m;
+/** A rule indented inside a list item is written back as a setext heading. */
+const NESTED_RULE = /^(?:[ \t]{0,3}>)*[ \t]{2,}([-*_])(?:[ \t]*\1){2,}[ \t]*$/m;
+/** A headerless body opening with a rule would be saved as frontmatter. */
+const OPENING_RULE = /^\s*([-*_])(?:[ \t]*\1){2,}[ \t]*(?:\r?\n|$)/;
 const LIST_ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])(?: |$)/;
 
 /**
@@ -63,7 +68,7 @@ function hasNonCanonicalListIndent(body: string): boolean {
  * errs towards blocking; a false positive only costs rich editing.
  */
 export function richEditorBlocker(markdown: string): RichEditorBlocker | null {
-  const body = splitFrontmatter(markdown).body;
+  const { header, body } = splitFrontmatter(markdown);
   if (hasMarkdownTable(body)) return "table";
   if (HTML.test(body)) return "html";
   if (REF_DEFINITION.test(body) || REF_USAGE.test(body)) return "reference-link";
@@ -71,5 +76,6 @@ export function richEditorBlocker(markdown: string): RichEditorBlocker | null {
   if (ENTITY.test(body)) return "entity";
   if (LONG_FENCE.test(body)) return "long-fence";
   if (hasNonCanonicalListIndent(body)) return "list-indent";
+  if (NESTED_RULE.test(body) || (!header && OPENING_RULE.test(body))) return "rule";
   return null;
 }
