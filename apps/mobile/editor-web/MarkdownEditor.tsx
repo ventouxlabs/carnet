@@ -4,6 +4,7 @@ import { EditorContent } from '@tiptap/react';
 import { useTenTap, TenTapStartKit } from '@10play/tentap-editor';
 import { Markdown } from '@tiptap/markdown';
 import CodeBlock from '@tiptap/extension-code-block';
+import HorizontalRule from '@tiptap/extension-horizontal-rule';
 import { Extension } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
 import { MarkdownBridge } from '../src/bridges/MarkdownBridge';
@@ -47,11 +48,13 @@ const MarkdownPaste = Extension.create({
  *
  * Extensions: TenTapStartKit already registers Bold/Italic/Heading/Bullet &
  * Ordered lists/Link/inline Code/TaskList+TaskItem(nested)/Image, so re-adding
- * any of those is a tiptap v3 duplicate-extension crash. The only gaps vs the
+ * any of those is a tiptap v3 duplicate-extension crash. The gaps vs the
  * proven fidelity config (markdownRoundTrip.test.ts) are:
  *   - CodeBlock — TenTapStartKit deliberately omits fenced code blocks
  *     (CodeBridge is the inline `code` mark only), which would silently drop
- *     ```fenced``` blocks; and
+ *     ```fenced``` blocks;
+ *   - HorizontalRule — also omitted, which deleted every `---` (including the
+ *     journal entry separators) on an edited save; and
  *   - Markdown itself — supplies getMarkdown() + setContent contentType.
  */
 export const MarkdownEditor = () => {
@@ -60,6 +63,7 @@ export const MarkdownEditor = () => {
     tiptapOptions: {
       extensions: [
         CodeBlock,
+        HorizontalRule,
         Markdown.configure({ markedOptions: { gfm: true } }), // gfm REQUIRED for "- [ ]" task parsing
         MarkdownPaste,
       ],
