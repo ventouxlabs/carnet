@@ -23,6 +23,9 @@ import {
 } from "../lib/vault";
 import { refreshActiveVault } from "../lib/vaultRefreshService";
 import { readNote, updateChecklistItem } from "../lib/writer";
+import { countTodosByStatus, hasActiveTodoFilters, todoEmptyMessage, toggleSnackbarMessage } from "../lib/todoCopy";
+import { undoTodoToggle } from "../lib/todoUndo";
+import { formatUpdatedLabel } from "../lib/refreshLabel";
 import { MIN_TAP_TARGET, useCarnetTheme } from "../lib/theme";
 import { getSettings } from "../lib/settings";
 import { captureVaultContext } from "../lib/vaultContext";
@@ -86,6 +89,9 @@ export default function TodosScreen({ navigation }: Props) {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [toggleError, setToggleError] = useState<string | null>(null);
+  const [toggleNotice, setToggleNotice] = useState<{
+    message: string; uri: string; before: string; after: string; todo: AggregatedTodo;
+  } | null>(null);
   const [view, setView] = useState(defaultTodoViewPreferences);
   const [hydrated, setHydrated] = useState(false);
   const [preferenceError, setPreferenceError] = useState<string | null>(null);
@@ -116,6 +122,7 @@ export default function TodosScreen({ navigation }: Props) {
       setPreferenceError(null);
       setRefreshError(null);
       setToggleError(null);
+      setToggleNotice(null);
       void (async () => {
         try {
           const context = captureVaultContext(await getSettings());
@@ -212,12 +219,10 @@ export default function TodosScreen({ navigation }: Props) {
   const options = useMemo(() => index ? getTodoFilterOptions(index) : { modes: [], tags: [] }, [index]);
   const sections = useMemo(() => groupTodosBySource(todos), [todos]);
   const allTodos = useMemo(() => index ? getAllTodos(index) : [], [index]);
-  const emptyMessage = allTodos.length === 0
-    ? 'No checklist items yet — add "- [ ]" in a note.'
-    : view.query.trim() ? "No todos match your search."
-    : view.modes.length || view.tags.length ? "No todos match these filters."
-    : view.status === "completed" ? "No completed todos yet."
-    : "No open todos — nice work.";
+  const emptyMessage = todoEmptyMessage(allTodos.length, view);
+  const counts = useMemo(() => index ? countTodosByStatus(index, view) : undefined, [index, view]);
+  const updatedLabel = formatUpdatedLabel(index?.builtAt);
+  const showReset = allTodos.length > 0 && hasActiveTodoFilters(view);
 
   const openNote = useCallback(
     async (uri: string) => {
@@ -253,6 +258,9 @@ export default function TodosScreen({ navigation }: Props) {
       indexRef.current = next;
       return next;
     });
+    // Read-only snapshot so the toggle can be undone byte-for-byte.
+    let before: string | null = null;
+    try { before = await readNote(todo.uri); } catch { before = null; }
     try {
       const result = await updateChecklistItem(todo.uri, todo.text, todo.checked);
       if (!result.ok) {
@@ -283,11 +291,11 @@ export default function TodosScreen({ navigation }: Props) {
     }
     // Cache sync only — the write already succeeded, so a failure here must NOT revert.
     try {
-      await upsertNoteInIndex(
-        todo.uri,
-        await readNote(todo.uri),
-        profileId,
-      );
+      const after = await readNote(todo.uri);
+      if (before !== null && before !== after && vaultContextRef.current === context) {
+        setToggleNotice({ message: toggleSnackbarMessage(todo), uri: todo.uri, before, after, todo });
+      }
+      await upsertNoteInIndex(todo.uri, after, profileId);
     } catch (e: unknown) {
       // Stale cache self-corrects on the next pull-to-refresh. Warn (don't
       // revert, don't alert) — matches buildNoteIndex's own skip-and-warn
@@ -295,6 +303,32 @@ export default function TodosScreen({ navigation }: Props) {
       console.warn("[TodosScreen] cache sync failed after a successful toggle:", e);
     }
   }, [index]);
+
+  const onUndo = useCallback(async () => {
+    const notice = toggleNotice;
+    const context = vaultContextRef.current;
+    setToggleNotice(null);
+    if (!notice || !context) return;
+    const result = await undoTodoToggle(notice.uri, notice.before, notice.after);
+    if (vaultContextRef.current !== context) return;
+    if (result !== "restored") {
+      setToggleError(result === "changed"
+        ? "That note changed since — couldn't undo. Edit it in the note instead."
+        : "Couldn't undo that change.");
+      return;
+    }
+    setIndex((prev) => {
+      if (!prev) return prev;
+      const next = flipInIndex(prev, { ...notice.todo, checked: !notice.todo.checked });
+      indexRef.current = next;
+      return next;
+    });
+    try {
+      await upsertNoteInIndex(notice.uri, notice.before, context.profileId);
+    } catch (e: unknown) {
+      console.warn("[TodosScreen] cache sync failed after undo:", e);
+    }
+  }, [toggleNotice]);
 
   const renderItem = useCallback(
     ({ item }: { item: AggregatedTodo }) => (
@@ -316,8 +350,8 @@ export default function TodosScreen({ navigation }: Props) {
             accessibilityRole="button"
             accessibilityLabel={`Open note ${item.noteTitle}`}
           >
-            <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
-              {item.noteTitle}
+            <Text variant="labelSmall" style={{ color: theme.colors.primary }}>
+              {item.noteTitle}<Text variant="labelSmall" style={{ color: theme.colors.primary }}>{" ›"}</Text>
             </Text>
           </Pressable>
         </View>
@@ -326,9 +360,20 @@ export default function TodosScreen({ navigation }: Props) {
     [onToggle, openNote, theme],
   );
 
+  const emptyState = (
+    <View style={{ gap: theme.carnet.spacing.sm, alignItems: "center" }}>
+      <Text variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>{emptyMessage}</Text>
+      {showReset && <Button disabled={!hydrated} onPress={() => saveView(defaultTodoViewPreferences())}
+        contentStyle={{ minHeight: MIN_TAP_TARGET }}>Reset view</Button>}
+      {allTodos.length === 0 && <Button mode="contained-tonal" onPress={() => navigation.navigate("Capture", { mode: "note" })}
+        contentStyle={{ minHeight: MIN_TAP_TARGET }}>New note</Button>}
+    </View>
+  );
+
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
-      <TodoViewControls view={view} options={options} disabled={!hydrated} onChange={saveView} />
+      <TodoViewControls view={view} options={options} counts={counts} disabled={!hydrated} onChange={saveView} />
+      {updatedLabel && !loading && <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant, paddingHorizontal: theme.carnet.spacing.md }}>{updatedLabel}</Text>}
       {loadError && <View style={{ padding: theme.carnet.spacing.md }}>
         <Text style={{ color: theme.colors.error }}>{loadError}</Text>
         <Button onPress={() => setLoadAttempt((attempt) => attempt + 1)} contentStyle={{ minHeight: MIN_TAP_TARGET }}>Retry loading todos</Button>
@@ -368,7 +413,7 @@ export default function TodosScreen({ navigation }: Props) {
           </Pressable>}
           contentContainerStyle={{ paddingHorizontal: theme.carnet.spacing.md, paddingBottom: theme.carnet.spacing.xl }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-          ListEmptyComponent={<View><Text>{emptyMessage}</Text><Button disabled={!hydrated} onPress={() => saveView(defaultTodoViewPreferences())} contentStyle={{ minHeight: MIN_TAP_TARGET }}>Reset view</Button></View>}
+          ListEmptyComponent={emptyState}
         /> : <FlatList
           data={todos} keyExtractor={(item) => `${item.uri}#${item.ordinal}`}
           renderItem={renderItem}
@@ -377,11 +422,7 @@ export default function TodosScreen({ navigation }: Props) {
             gap: theme.carnet.spacing.sm,
           }]}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-          ListEmptyComponent={<View>
-            <Text variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>{emptyMessage}</Text>
-            {allTodos.length > 0 && <Button disabled={!hydrated} onPress={() => saveView(defaultTodoViewPreferences())}
-              contentStyle={{ minHeight: MIN_TAP_TARGET }}>Reset view</Button>}
-          </View>}
+          ListEmptyComponent={emptyState}
         />
       )}
 
@@ -391,6 +432,15 @@ export default function TodosScreen({ navigation }: Props) {
         duration={5000}
       >
         {refreshError ?? ""}
+      </Snackbar>
+
+      <Snackbar
+        visible={toggleNotice !== null}
+        onDismiss={() => setToggleNotice(null)}
+        duration={6000}
+        action={{ label: "Undo", onPress: () => void onUndo() }}
+      >
+        {toggleNotice?.message ?? ""}
       </Snackbar>
 
       <Snackbar

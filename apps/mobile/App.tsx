@@ -32,6 +32,7 @@ import PhotoCaptureScreen from "./src/screens/PhotoCaptureScreen";
 import AudioCaptureScreen from "./src/screens/AudioCaptureScreen";
 import RecentDetailScreen from "./src/screens/RecentDetailScreen";
 import TagBrowserScreen from "./src/screens/TagBrowserScreen";
+import type { SearchPreset } from "./src/lib/searchPreset";
 import SearchScreen from "./src/screens/SearchScreen";
 import TodosScreen from "./src/screens/TodosScreen";
 import AskScreen, { type AskRouteParams } from "./src/screens/AskScreen";
@@ -69,9 +70,9 @@ export type RootStackParamList = {
   /** `profileId` is a navigation-time snapshot: history actions must never
    * follow a profile switch that happens after a note card was tapped. */
   RecentDetail: { entry: CaptureEntry; vaultContext: VaultContext };
-  TagBrowser: { tag?: string } | undefined;
+  TagBrowser: undefined;
   /** `tag` pre-applies a tag filter — how "tap a tag anywhere" lands here. */
-  Search: { tag?: string } | undefined;
+  Search: { tag?: string; preset?: SearchPreset } | undefined;
   Todos: undefined;
   Ask: AskRouteParams;
 };

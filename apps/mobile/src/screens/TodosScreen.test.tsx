@@ -90,11 +90,14 @@ vi.mock("../lib/vault", async (importOriginal) => {
 
 const readNote = vi.fn(async () => "# Note A\n\n- [ ] Buy milk\n- [x] Call mom\n");
 const updateChecklistItem = vi.fn(async () => ({ ok: true }) as { ok: boolean; reason?: string });
+const updateNoteIfUnchanged = vi.fn(async () => ({ ok: true }));
 
 vi.mock("../lib/writer", () => ({
   readNote: (...args: Parameters<typeof readNote>) => readNote(...args),
   updateChecklistItem: (...args: Parameters<typeof updateChecklistItem>) =>
     updateChecklistItem(...args),
+  updateNoteIfUnchanged: (...args: unknown[]) =>
+    (updateNoteIfUnchanged as (...a: unknown[]) => unknown)(...args),
 }));
 
 import TodosScreen, { flipInIndex } from "./TodosScreen";
@@ -130,7 +133,7 @@ function renderScreen(theme = carnetLight) {
 async function waitForViewReady() {
   const assertReady = () => {
     expect(screen.getByLabelText("Search todos").getAttribute("readonly")).toBeNull();
-    expect(screen.getByRole("button", { name: "All" }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("button", { name: /^All/ }).hasAttribute("disabled")).toBe(false);
   };
   await waitFor(assertReady);
   // React Native Web updates its press handlers in a passive effect after
@@ -298,7 +301,7 @@ describe("TodosScreen", () => {
     // "All" filter, not the default "open" — a successfully-checked row must
     // stay visible after the toggle for this assertion to see both rows.
     await screen.findAllByLabelText("Mark as done: Water plants");
-    fireEvent.click(screen.getByText("All"));
+    fireEvent.click(screen.getByText(/^All/));
 
     const before = await screen.findAllByLabelText("Mark as done: Water plants");
     expect(before).toHaveLength(2);
@@ -312,13 +315,41 @@ describe("TodosScreen", () => {
     });
   });
 
+  it("shows counts in the status control and hides Reset view on the default view", async () => {
+    renderScreen();
+    await screen.findByText("Buy milk");
+    expect(screen.getByText("Open 2")).toBeTruthy();
+    expect(screen.getByText("Completed 1")).toBeTruthy();
+    expect(screen.getByText("All 3")).toBeTruthy();
+    await waitForViewReady();
+    fireEvent.click(screen.getByLabelText("View options"));
+    expect(screen.queryByText("Reset view")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Type: Idea"));
+    expect(await screen.findByText("Reset view")).toBeTruthy();
+  });
+
+  it("offers Undo after a toggle that restores the exact prior file content", async () => {
+    const before = "# Note A\r\n\r\n- [ ] Buy milk \n- [x] Call mom\n";
+    const after = "# Note A\r\n\r\n- [x] Buy milk \n- [x] Call mom\n";
+    readNote.mockResolvedValueOnce(before).mockResolvedValueOnce(after);
+    renderScreen();
+    await screen.findByText("Buy milk");
+    await waitForViewReady();
+    fireEvent.click(screen.getByLabelText("Mark as done: Buy milk"));
+    expect(await screen.findByText("Marked as done")).toBeTruthy();
+    fireEvent.click(screen.getByText("Undo"));
+    await waitFor(() => expect(updateNoteIfUnchanged).toHaveBeenCalledWith(
+      "file:///v/Ideas/a.md", before, null, after));
+    expect(await screen.findByLabelText("Mark as done: Buy milk")).toBeTruthy();
+  });
+
   it("the open/all filter changes what's rendered", async () => {
     renderScreen();
     await screen.findByText("Buy milk");
     await waitForViewReady();
     expect(screen.queryByText("Call mom")).toBeNull();
 
-    fireEvent.click(screen.getByText("All"));
+    fireEvent.click(screen.getByText(/^All/));
 
     expect(await screen.findByText("Call mom")).toBeTruthy();
   });
@@ -327,14 +358,14 @@ describe("TodosScreen", () => {
     renderScreen();
     await screen.findByText("Buy milk");
     await waitForViewReady();
-    fireEvent.click(screen.getByText("Completed"));
+    fireEvent.click(screen.getByText(/^Completed/));
     fireEvent.change(screen.getByLabelText("Search todos"), { target: { value: "Note A" } });
     fireEvent.click(screen.getByLabelText("View options"));
-    fireEvent.click(screen.getByLabelText("Mode: idea"));
+    fireEvent.click(screen.getByLabelText("Type: Idea"));
     fireEvent.click(screen.getByLabelText("Tag: home"));
     expect(screen.getByText("Call mom")).toBeTruthy();
     expect(screen.queryByText("Write report")).toBeNull();
-    expect(screen.getByLabelText("Mode: journal")).toBeTruthy();
+    expect(screen.getByLabelText("Type: Journal")).toBeTruthy();
     expect(readNote).not.toHaveBeenCalled();
     expect(updateChecklistItem).not.toHaveBeenCalled();
     expect(preferences.set).toHaveBeenLastCalledWith(expect.objectContaining({ profileId: "default" }), expect.objectContaining({ query: "Note A", status: "completed", modes: ["idea"], tags: ["home"] }));
@@ -346,7 +377,7 @@ describe("TodosScreen", () => {
     renderScreen();
     await screen.findByText("Buy milk");
     expect(screen.getByLabelText("Search todos").getAttribute("readonly")).not.toBeNull();
-    fireEvent.click(screen.getByText("All"));
+    fireEvent.click(screen.getByText(/^All/));
     expect(preferences.set).not.toHaveBeenCalled();
     await act(async () => release({ ...defaultTodoViewPreferences(), status: "completed" }));
     expect(screen.getByText("Call mom")).toBeTruthy();
@@ -375,7 +406,7 @@ describe("TodosScreen", () => {
     });
     expect(screen.queryByText("Buy milk")).toBeNull();
     expect((screen.getByLabelText("Search todos") as HTMLInputElement).value).toBe("");
-    fireEvent.click(screen.getByText("All"));
+    fireEvent.click(screen.getByText(/^All/));
     expect(preferences.set).toHaveBeenLastCalledWith(expect.objectContaining({ profileId: replacement === "profile" ? "work" : "default", rootUri: "file:///replacement" }), expect.objectContaining({ status: "all" }));
   });
 
@@ -399,7 +430,7 @@ describe("TodosScreen", () => {
     await screen.findByText("Buy milk");
     await waitForViewReady();
     preferences.set.mockRejectedValueOnce(new Error("storage full"));
-    fireEvent.click(screen.getByText("All"));
+    fireEvent.click(screen.getByText(/^All/));
     fireEvent.click(await screen.findByText("Retry view preferences"));
     await waitFor(() => expect(preferences.set).toHaveBeenCalledTimes(2));
     expect(screen.queryByText(/Couldn't save view preferences/)).toBeNull();
@@ -408,7 +439,7 @@ describe("TodosScreen", () => {
   it.each([carnetLight, carnetDark])("renders options and distinct search/filter/completed empties in both themes", async (theme) => {
     preferences.get.mockResolvedValue({ ...defaultTodoViewPreferences(), tags: ["missing"] });
     renderScreen(theme);
-    await screen.findByText("No todos match these filters.");
+    await screen.findByText("No tasks match these filters.");
     expect(screen.getByText("#missing")).toBeTruthy();
     await waitForViewReady();
     fireEvent.click(screen.getByLabelText("View options"));
@@ -416,7 +447,7 @@ describe("TodosScreen", () => {
     fireEvent.click(screen.getAllByText("Reset view")[0]);
     expect(screen.getByText("Buy milk")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Search todos"), { target: { value: "absent" } });
-    expect(screen.getByText("No todos match your search.")).toBeTruthy();
+    expect(screen.getByText("No tasks match your search.")).toBeTruthy();
   });
 
   it("retries preference hydration without overwriting stored preferences", async () => {

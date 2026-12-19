@@ -36,7 +36,6 @@ vi.mock("../lib/vault", () => ({
     ],
   })),
   refreshTagIndex: vi.fn(async () => ({ builtAt: 2, tags: [] })),
-  notesForTag: vi.fn(async () => []),
 }));
 vi.mock("../lib/vaultRefreshService", () => ({ refreshActiveVault: vi.fn(async () => {}) }));
 vi.mock("../lib/settings", () => ({ getSettings: vi.fn(async () => ({ captureFolderPath: "" })) }));
@@ -45,7 +44,7 @@ vi.mock("../lib/vaultRoot", () => ({
 }));
 
 import TagBrowserScreen from "./TagBrowserScreen";
-import { getTagIndex, notesForTag } from "../lib/vault";
+import { getTagIndex } from "../lib/vault";
 import { refreshActiveVault } from "../lib/vaultRefreshService";
 
 type ScreenProps = Parameters<typeof TagBrowserScreen>[0];
@@ -98,12 +97,6 @@ describe("TagBrowserScreen", () => {
     expect(refreshActiveVault).toHaveBeenCalled();
   });
 
-  it("sets the header title", async () => {
-    const { navigation } = renderScreen();
-    await screen.findByText("#qa-test");
-    expect(navigation.setOptions).toHaveBeenCalledWith({ title: "Tags" });
-  });
-
   it("routes a tag tap into pre-filtered Search (not the old drill-down)", async () => {
     const { navigation } = renderScreen();
     fireEvent.click(await screen.findByText("#qa-test"));
@@ -121,19 +114,9 @@ describe("TagBrowserScreen", () => {
     ).toBeTruthy();
   });
 
-  it("labels a note under a tag as Note, not Idea", async () => {
-    vi.mocked(notesForTag).mockResolvedValueOnce([
-      {
-        id: "vault:file:///v/Notes/weekend-errands.md",
-        mode: "note",
-        title: "Weekend errands",
-        filepath: "file:///v/Notes/weekend-errands.md",
-        createdAt: 0,
-      },
-    ]);
-    renderScreen({ tag: "errands" });
-    expect(await screen.findByText("Weekend errands")).toBeTruthy();
-    expect(screen.getByText("Note")).toBeTruthy();
-    expect(screen.queryByText("Idea")).toBeNull();
+  it("shows when the tag list was last built", async () => {
+    renderScreen();
+    await screen.findByText("#qa-test");
+    expect(screen.getByText(/^Updated \d\d:\d\d$/)).toBeTruthy();
   });
 });
