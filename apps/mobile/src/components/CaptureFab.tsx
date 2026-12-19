@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { FAB, IconButton, List, Modal, Portal, Text } from "react-native-paper";
+import { Button, FAB, List, Modal, Portal, Text } from "react-native-paper";
 import * as Haptics from "expo-haptics";
 
 import { MIN_TAP_TARGET, useCarnetTheme } from "../lib/theme";
+import { dismissFabHint, shouldShowFabHint } from "../lib/fabHint";
 
 export type CaptureTarget =
   | { kind: "capture"; mode: "idea" | "note" | "journal" | "person" }
@@ -69,8 +70,26 @@ const SHEET_ROWS: Array<{
 export function CaptureFab({ onCapture }: CaptureFabProps) {
   const theme = useCarnetTheme();
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [showHint, setShowHint] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void shouldShowFabHint().then((show) => {
+      if (!cancelled) setShowHint(show);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const hideHint = () => {
+    if (!showHint) return;
+    setShowHint(false);
+    void dismissFabHint();
+  };
 
   const openSheet = () => {
+    hideHint();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {
       // Haptics are best-effort — never block the sheet on a vibration error.
     });
@@ -78,6 +97,7 @@ export function CaptureFab({ onCapture }: CaptureFabProps) {
   };
 
   const pick = (target: CaptureTarget) => {
+    hideHint();
     setSheetOpen(false);
     onCapture(target);
   };
@@ -85,16 +105,28 @@ export function CaptureFab({ onCapture }: CaptureFabProps) {
   return (
     <>
       <View style={[styles.anchor, { gap: theme.carnet.spacing.sm }]}>
-        <IconButton
+        {showHint && (
+          <Text
+            variant="labelMedium"
+            style={{ color: theme.colors.onSurfaceVariant }}
+            accessibilityLiveRegion="polite"
+          >
+            Hold for more
+          </Text>
+        )}
+        <Button
           icon="chevron-up"
           mode="contained-tonal"
-          size={MIN_TAP_TARGET / 2}
           onPress={openSheet}
+          style={styles.moreButton}
+          contentStyle={styles.moreContent}
           accessibilityLabel="More capture modes"
-        />
+        >
+          More
+        </Button>
         <FAB
           icon="pencil-plus"
-          label="Capture"
+          label="New idea"
           color={theme.carnet.onFill}
           style={{
             backgroundColor: theme.carnet.fill,
@@ -157,6 +189,8 @@ const styles = StyleSheet.create({
     bottom: 24,
     alignItems: "center",
   },
+  moreButton: { minWidth: MIN_TAP_TARGET },
+  moreContent: { minHeight: MIN_TAP_TARGET },
   // Bottom-anchored sheet: Paper's Modal centers by default, so pin it to the
   // bottom edge and round only the top corners.
   sheet: {

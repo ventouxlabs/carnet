@@ -1,13 +1,13 @@
 import { useState, type Ref } from "react";
 import { StyleSheet, View } from "react-native";
-import { Button, HelperText, Text, TextInput } from "react-native-paper";
+import { Button, HelperText, TextInput } from "react-native-paper";
 
 import { VoiceButton, type VoiceButtonHandle } from "../voice/VoiceButton";
 import { CardScannerModal } from "./CardScannerModal";
 import { cardScanHint } from "../lib/cardScanOutcome";
 import type { CaptureMode } from "../lib/storage";
 import { isSaveFirstTextMode } from "../lib/saveFirstRouting";
-import { caretProps, useCarnetTheme } from "../lib/theme";
+import { caretProps, MIN_TAP_TARGET, useCarnetTheme } from "../lib/theme";
 
 interface ModeInputProps {
   mode: CaptureMode;
@@ -47,10 +47,8 @@ export function ModeInput({
                 onTextChange(text ? `${text}\n${t}`.trim() : t);
               }
             }}
+            idleHint="Tap to dictate"
           />
-          <Text variant="bodySmall" style={styles.voiceHint}>
-            Tap to dictate
-          </Text>
         </View>
         <TextInput
           {...caretProps(theme)}
@@ -65,9 +63,6 @@ export function ModeInput({
           activeUnderlineColor="transparent"
           style={styles.fullBleedInput}
         />
-        <Text variant="bodySmall" style={styles.wordCounter}>
-          {text.length} chars
-        </Text>
       </View>
     );
   }
@@ -84,10 +79,8 @@ export function ModeInput({
                 );
               }
             }}
+            idleHint="Tap to dictate"
           />
-          <Text variant="bodySmall" style={styles.voiceHint}>
-            Tap to dictate
-          </Text>
         </View>
         <TextInput
           {...caretProps(theme)}
@@ -151,7 +144,7 @@ function PersonInput({
 
   return (
     <View style={styles.personBlock}>
-      <Button icon="camera" mode="contained-tonal" onPress={open}>
+      <Button icon="camera" mode="contained-tonal" onPress={open} contentStyle={styles.minTap}>
         Scan card
       </Button>
       {hint && (
@@ -179,10 +172,8 @@ function PersonInput({
               onContextChange(context ? `${context}\n${t}`.trim() : t);
             }
           }}
+          idleHint="Tap to dictate meeting context"
         />
-        <Text variant="bodySmall" style={styles.voiceHint}>
-          Tap to dictate meeting context
-        </Text>
       </View>
       <TextInput
         {...caretProps(theme)}
@@ -219,7 +210,6 @@ const styles = StyleSheet.create({
   ideaBlock: { gap: 12 },
   journalBlock: { gap: 12 },
   voiceRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  voiceHint: { opacity: 0.7 },
   personBlock: { gap: 12 },
-  wordCounter: { opacity: 0.5, marginTop: 4, textAlign: "right" },
+  minTap: { minHeight: MIN_TAP_TARGET },
 });

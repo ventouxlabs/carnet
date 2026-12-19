@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, ScrollView, StyleSheet } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -50,6 +50,12 @@ import { confirmSaveIdea, confirmSaveJournal, confirmSavePerson } from "../lib/c
 import type { Place } from "../lib/writer";
 import { promoteIdeaOnDisk } from "../lib/promoteIdeaOnDisk";
 import { pickAttachment, type PickedAttachment } from "../lib/attachments";
+import {
+  notifySaved,
+  saveDisabledHint,
+  shouldGuardLeave,
+  useDiscardGuard,
+} from "../lib/captureLeaveGuard";
 import { clearDraft, loadDraft, saveDraft } from "../lib/captureDraft";
 import { enqueue, drainQueue, getQueueDepth, type QueuePayload } from "../lib/queue";
 import { getTagIndex, upsertNoteInIndex } from "../lib/vault";
@@ -336,6 +342,26 @@ export default function CaptureScreen({ route, navigation }: Props) {
     [phase, mode, text, transcript, ocrText],
   );
 
+  // Deliberate exits (a finished save, or an explicit Discard) bypass the
+  // leave-confirmation below.
+  const allowLeaveRef = useRef(false);
+  const leaveSaved = () => {
+    allowLeaveRef.current = true;
+    notifySaved();
+    navigation.goBack();
+  };
+  const discardDraft = useCallback(() => {
+    allowLeaveRef.current = true;
+    void clearDraft(mode, draftProfileId).catch(() => undefined);
+  }, [mode, draftProfileId]);
+  useDiscardGuard(
+    navigation,
+    shouldGuardLeave({ phase, text, transcript, ocrText, pendingCount: pending.length }),
+    allowLeaveRef,
+    discardDraft,
+  );
+  const [promoting, setPromoting] = useState(false);
+
   // Handle to the active VoiceButton (Idea/Journal). Lets the attach handlers
   // gracefully stop dictation + commit the partial transcript before the picker
   // opens — otherwise the picker Activity backgrounds the app and the in-flight
@@ -434,7 +460,7 @@ export default function CaptureScreen({ route, navigation }: Props) {
         attemptVaultContextRef.current?.profileId,
       ).catch(() => undefined);
       setPhase("saved");
-      navigation.goBack();
+      leaveSaved();
       return;
     }
     if (plan.kind === "conflict") {
@@ -904,7 +930,7 @@ export default function CaptureScreen({ route, navigation }: Props) {
         ).catch(() => undefined);
         void clearDraft(mode, attemptVaultContextRef.current?.profileId ?? draftProfileId).catch(() => undefined);
         setPhase("saved");
-        navigation.goBack();
+        leaveSaved();
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
         console.warn("[confirmSave] idea failed:", msg, e);
@@ -947,7 +973,7 @@ export default function CaptureScreen({ route, navigation }: Props) {
         ).catch(() => undefined);
         void clearDraft(mode, attemptVaultContextRef.current?.profileId ?? draftProfileId).catch(() => undefined);
         setPhase("saved");
-        navigation.goBack();
+        leaveSaved();
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
         console.warn("[confirmSave] journal failed:", msg, e);
@@ -981,7 +1007,7 @@ export default function CaptureScreen({ route, navigation }: Props) {
         ).catch(() => undefined);
         void clearDraft(mode, attemptVaultContextRef.current?.profileId ?? draftProfileId).catch(() => undefined);
         setPhase("saved");
-        navigation.goBack();
+        leaveSaved();
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
         console.warn("[confirmSave] person failed:", msg, e);
@@ -993,6 +1019,7 @@ export default function CaptureScreen({ route, navigation }: Props) {
   const promote = async (next: IdeaStatus) => {
     if (next === currentStatus || !pendingIdea) return;
     setError(null);
+    setPromoting(true);
 
     try {
       const currentMd = response?.preview_markdown ?? pendingIdea.markdown;
@@ -1015,6 +1042,8 @@ export default function CaptureScreen({ route, navigation }: Props) {
       }
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPromoting(false);
     }
   };
 
@@ -1040,6 +1069,7 @@ export default function CaptureScreen({ route, navigation }: Props) {
             onOpenMeta={() => setMetaOpen(true)}
             onSubmit={submit}
             canSubmit={canSubmit}
+            disabledHint={saveDisabledHint(mode)}
             queueDepth={queueDepth}
             error={error}
           />
@@ -1079,9 +1109,18 @@ export default function CaptureScreen({ route, navigation }: Props) {
           showStatusRow={mode === "idea"}
           currentStatus={currentStatus}
           onPromote={promote}
+          promoting={promoting}
           showSource={showSource}
           onToggleSource={() => setShowSource((v) => !v)}
           onSave={confirmSave}
+          onDiscard={
+            response.filepath
+              ? undefined
+              : () => {
+                  discardDraft();
+                  navigation.goBack();
+                }
+          }
           error={error}
         />
       )}
@@ -1093,7 +1132,7 @@ export default function CaptureScreen({ route, navigation }: Props) {
           savedFilepath={savedFilepath}
           canEnrich={Boolean(degradedReason) || enrichPending}
           onReEnrich={reEnrichSaved}
-          onDone={() => navigation.goBack()}
+          onDone={leaveSaved}
         />
       )}
     </ScrollView>

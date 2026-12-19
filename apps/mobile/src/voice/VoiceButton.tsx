@@ -18,7 +18,8 @@ import {
 } from 'expo-speech-recognition';
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Animated, Linking, Pressable, StyleSheet, View } from 'react-native';
-import { Icon } from 'react-native-paper';
+import { Icon, Text } from 'react-native-paper';
+import { dictationHint } from './dictationHint';
 import { MIN_TAP_TARGET, useCarnetTheme } from '../lib/theme';
 import {
   type RecognizerOption,
@@ -71,6 +72,8 @@ const sttErrorMessage = describeSttError;
 interface VoiceButtonProps {
   onTranscript: (text: string, isFinal: boolean) => void;
   disabled?: boolean;
+  /** Caption shown beside the mic while idle; swaps to a state-aware label. */
+  idleHint?: string;
 }
 
 export interface VoiceButtonHandle {
@@ -81,7 +84,7 @@ export interface VoiceButtonHandle {
 }
 
 export const VoiceButton = forwardRef<VoiceButtonHandle, VoiceButtonProps>(
-  function VoiceButton({ onTranscript, disabled }, ref) {
+  function VoiceButton({ onTranscript, disabled, idleHint }, ref) {
   const theme = useCarnetTheme();
   const [isListening, setIsListening] = useState(false);
   const [errMsg, setErrMsg] = useState('');
@@ -1125,6 +1128,7 @@ export const VoiceButton = forwardRef<VoiceButtonHandle, VoiceButtonProps>(
         onOpenAppDetails={openAppDetails}
       />
 
+      <View style={styles.hintRow}>
       <View style={styles.orbContainer}>
         <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
           <Pressable
@@ -1152,6 +1156,12 @@ export const VoiceButton = forwardRef<VoiceButtonHandle, VoiceButtonProps>(
           </Pressable>
         </Animated.View>
       </View>
+      {idleHint !== undefined && (
+        <Text variant="bodySmall" style={styles.hintText} accessibilityLiveRegion="polite">
+          {dictationHint({ isListening, detecting }, idleHint)}
+        </Text>
+      )}
+      </View>
     </View>
   );
 });
@@ -1166,6 +1176,8 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   btnDisabled: { opacity: 0.35 },
+  hintRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  hintText: { opacity: 0.7 },
   orbContainer: {
     width: MIN_TAP_TARGET,
     height: MIN_TAP_TARGET,
