@@ -7,6 +7,7 @@
 // save-first Send path, and the degraded-enrichment state.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Alert } from "react-native";
 import { PaperProvider } from "react-native-paper";
 
 import { carnetLight } from "../lib/theme";
@@ -179,14 +180,26 @@ type ScreenProps = Parameters<typeof CaptureScreen>[0];
 
 function makeNavigation() {
   const focusListeners = new Set<() => void>();
+  const removeListeners = new Set<(e?: unknown) => void>();
   return {
     setOptions: vi.fn(),
     navigate: vi.fn(),
     goBack: vi.fn(),
-    addListener: vi.fn((event: string, listener: () => void) => {
+    addListener: vi.fn((event: string, listener: (e?: unknown) => void) => {
       if (event === "focus") focusListeners.add(listener);
-      return () => focusListeners.delete(listener);
+      if (event === "beforeRemove") removeListeners.add(listener);
+      return () => {
+        focusListeners.delete(listener);
+        removeListeners.delete(listener);
+      };
     }),
+    dispatch: vi.fn(),
+    /** Fire beforeRemove; returns the event so tests can check preventDefault. */
+    tryLeave: () => {
+      const e = { preventDefault: vi.fn(), data: { action: { type: "GO_BACK" } } };
+      removeListeners.forEach((listener) => listener(e));
+      return e;
+    },
     focus: () => focusListeners.forEach((listener) => listener()),
   };
 }
@@ -235,16 +248,40 @@ describe("CaptureScreen (idea)", () => {
     await waitFor(() => expect(getTagIndex).toHaveBeenCalledWith("b", expect.anything()));
   });
 
-  it("starts distraction-free: input + disabled Send, metadata behind '+'", async () => {
+  it("starts distraction-free: input + disabled Save, metadata behind '+'", async () => {
     renderScreen();
     const input = await screen.findByPlaceholderText("What's on your mind?");
     expect(input).toBeTruthy();
-    expect(screen.getByText("0 chars")).toBeTruthy();
+    expect(screen.queryByText("0 chars")).toBeNull();
     // No tag/location/attachment chrome docked in the writing surface.
-    expect(screen.queryByText("Tags & details")).toBeNull();
+    expect(screen.queryByText("Add tags, place or files")).toBeNull();
     // Send exists but is disabled with no text — clicking must be a no-op.
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     expect(writeRawIdea).not.toHaveBeenCalled();
+  });
+
+  it("explains why Save is disabled, and hides the hint once there is text", async () => {
+    renderScreen();
+    const input = await screen.findByPlaceholderText("What's on your mind?");
+    expect(screen.getByText("Type or dictate something to enable Save.")).toBeTruthy();
+    fireEvent.change(input, { target: { value: "a thought" } });
+    expect(screen.queryByText("Type or dictate something to enable Save.")).toBeNull();
+  });
+
+  it("confirms before leaving with typed text, and not when empty", async () => {
+    const alertSpy = vi.spyOn(Alert, "alert").mockImplementation(() => {});
+    const { navigation } = renderScreen();
+    const input = await screen.findByPlaceholderText("What's on your mind?");
+    expect(navigation.tryLeave().preventDefault).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: "unsaved thought" } });
+    await waitFor(() => expect(navigation.tryLeave().preventDefault).toHaveBeenCalled());
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Leave this capture?",
+      expect.any(String),
+      expect.arrayContaining([expect.objectContaining({ text: "Discard" })]),
+    );
+    alertSpy.mockRestore();
   });
 
   it("restores a persisted draft into the input", async () => {
@@ -293,7 +330,7 @@ describe("CaptureScreen (idea)", () => {
         "work",
       ),
     );
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
     expect(recordCapture).toHaveBeenCalledWith(expect.anything(), "work");
     expect(clearDraft).toHaveBeenCalledWith("idea", "work");
@@ -308,9 +345,9 @@ describe("CaptureScreen (idea)", () => {
     renderScreen();
     await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.click(
-      screen.getByLabelText("Add tags, location, or attachments"),
+      screen.getByLabelText("Add tags, location or files"),
     );
-    expect(await screen.findByText("Tags & details")).toBeTruthy();
+    expect(await screen.findByText("Add tags, place or files")).toBeTruthy();
     expect(screen.getByText("Image")).toBeTruthy();
     expect(screen.getByText("File")).toBeTruthy();
   });
@@ -319,7 +356,7 @@ describe("CaptureScreen (idea)", () => {
     const { navigation } = renderScreen();
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "my idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
     expect(writeRawIdea).toHaveBeenCalledWith(
@@ -345,11 +382,11 @@ describe("CaptureScreen (idea)", () => {
     const { navigation } = renderScreen();
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "my idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
-    expect(await screen.findByText("Saved to vault")).toBeTruthy();
+    expect(await screen.findByText("Saved")).toBeTruthy();
     expect(
-      screen.getByText(/Your note is safe in the vault/),
+      screen.getByText(/Your note is saved/),
     ).toBeTruthy();
     expect(screen.getByText("Re-enrich")).toBeTruthy();
     // The screen stays open for the user to decide — no auto-dismiss.
@@ -370,9 +407,9 @@ describe("CaptureScreen (idea)", () => {
       renderScreen();
       const input = await screen.findByPlaceholderText("What's on your mind?");
       fireEvent.change(input, { target: { value: "my idea" } });
-      fireEvent.click(screen.getByText("Send"));
+      fireEvent.click(screen.getByText("Save"));
 
-      expect(await screen.findByText("Saved to vault")).toBeTruthy();
+      expect(await screen.findByText("Saved")).toBeTruthy();
       // The raw note is on disk…
       expect(writeRawIdea).toHaveBeenCalledWith(
         expect.objectContaining({ text: "my idea" }),
@@ -396,8 +433,8 @@ describe("CaptureScreen (idea)", () => {
       renderScreen();
       const input = await screen.findByPlaceholderText("What's on your mind?");
       fireEvent.change(input, { target: { value: "my idea" } });
-      fireEvent.click(screen.getByText("Send"));
-      await screen.findByText("Saved to vault");
+      fireEvent.click(screen.getByText("Save"));
+      await screen.findByText("Saved");
       expect(screen.getByText("Enrich")).toBeTruthy();
       // Enriching is optional and the note is already saved; editing it happens
       // by opening it, not from the capture screen.
@@ -412,7 +449,7 @@ describe("CaptureScreen (idea)", () => {
       renderScreen();
       const input = await screen.findByPlaceholderText("What's on your mind?");
       fireEvent.change(input, { target: { value: "my idea" } });
-      fireEvent.click(screen.getByText("Send"));
+      fireEvent.click(screen.getByText("Save"));
 
       expect(await screen.findByText("bad api key")).toBeTruthy();
       expect(writeRawIdea).not.toHaveBeenCalled();
@@ -426,7 +463,7 @@ describe("CaptureScreen (idea)", () => {
       renderScreen();
       const input = await screen.findByPlaceholderText("What's on your mind?");
       fireEvent.change(input, { target: { value: "my idea" } });
-      fireEvent.click(screen.getByText("Send"));
+      fireEvent.click(screen.getByText("Save"));
 
       expect(await screen.findByText("Save")).toBeTruthy();
       expect(writeRawIdea).not.toHaveBeenCalled();
@@ -443,8 +480,8 @@ describe("CaptureScreen (idea)", () => {
       const view = renderScreen();
       const input = await screen.findByPlaceholderText("What's on your mind?");
       fireEvent.change(input, { target: { value: text } });
-      fireEvent.click(screen.getByText("Send"));
-      await screen.findByText("Saved to vault");
+      fireEvent.click(screen.getByText("Save"));
+      await screen.findByText("Saved");
       return view;
     }
 
@@ -454,7 +491,7 @@ describe("CaptureScreen (idea)", () => {
       expect(screen.getByText("Enrich")).toBeTruthy();
       expect(screen.queryByText("Edit")).toBeNull();
       // A queued (transient) state is not the degraded wording.
-      expect(screen.queryByText(/Your note is safe in the vault/)).toBeNull();
+      expect(screen.queryByText(/Your note is saved/)).toBeNull();
     });
 
     it("Enrich re-runs enrichment on the saved note and closes on success", async () => {
@@ -486,8 +523,8 @@ describe("CaptureScreen (idea)", () => {
       renderScreen();
       const input = await screen.findByPlaceholderText("What's on your mind?");
       fireEvent.change(input, { target: { value: "my idea" } });
-      fireEvent.click(screen.getByText("Send"));
-      await screen.findByText("Saved to vault");
+      fireEvent.click(screen.getByText("Save"));
+      await screen.findByText("Saved");
       expect(screen.queryByText("Enrich")).toBeNull();
       expect(screen.queryByText("Edit")).toBeNull();
     });
@@ -511,12 +548,12 @@ describe("CaptureScreen (idea)", () => {
     renderScreen();
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "my idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     expect(
-      await screen.findByText("Local LLM is structuring the note…"),
+      await screen.findByText("Saving your note and tidying it up on this device…"),
     ).toBeTruthy();
-    expect(screen.queryByText("OmniRoute is structuring the note…")).toBeNull();
+    expect(screen.queryByText("Saving your note and tidying it up with OmniRoute…")).toBeNull();
 
     resolveEnrich({ markdown: "# My Idea\n\nbody\n", model: "local-model" });
   });
@@ -544,7 +581,7 @@ describe("CaptureScreen — Edit during enrichment", () => {
     const { navigation } = renderScreen();
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "my idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     // The raw note is already on disk; the input was cleared by save-first.
     await waitFor(() => expect(writeRawIdea).toHaveBeenCalled());
@@ -557,7 +594,7 @@ describe("CaptureScreen — Edit during enrichment", () => {
     enrich.resolve({ kind: "updated", markdown: "# Enriched\n" });
     await waitFor(() => expect(screen.getByDisplayValue("my idea")).toBeTruthy());
     expect(navigation.goBack).not.toHaveBeenCalled();
-    expect(screen.queryByText("Saved to vault")).toBeNull();
+    expect(screen.queryByText("Saved")).toBeNull();
   });
 
   it("idea: resubmitting after Edit overwrites the same file instead of writing a twin", async () => {
@@ -569,13 +606,13 @@ describe("CaptureScreen — Edit during enrichment", () => {
     renderScreen();
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "my idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(writeRawIdea).toHaveBeenCalledTimes(1));
     fireEvent.click(await screen.findByText("Edit"));
 
     const reopened = await screen.findByDisplayValue("my idea");
     fireEvent.change(reopened, { target: { value: "my edited idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     await waitFor(() => expect(rewriteRawIdea).toHaveBeenCalled());
     expect(rewriteRawIdea).toHaveBeenCalledWith(
@@ -603,14 +640,14 @@ describe("CaptureScreen — Edit during enrichment", () => {
     renderScreen();
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "my idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(writeRawIdea).toHaveBeenCalledTimes(1));
     expect(vi.mocked(writeRawIdea).mock.calls[0][0].attachments).toEqual([ref]);
 
     fireEvent.click(await screen.findByText("Edit"));
     const reopened = await screen.findByDisplayValue("my idea");
     fireEvent.change(reopened, { target: { value: "my edited idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     await waitFor(() =>
       expect(rewriteRawIdea).toHaveBeenCalledWith(
@@ -636,7 +673,7 @@ describe("CaptureScreen — Edit during enrichment", () => {
     renderScreen();
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "my idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(enrichIdeaInPlace).toHaveBeenCalled());
     expect(rewriteRawIdea).not.toHaveBeenCalled();
 
@@ -671,7 +708,7 @@ describe("CaptureScreen — Edit during enrichment", () => {
     renderScreen();
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "my idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     // A permanent failure keeps the raw note and offers Re-enrich.
     fireEvent.click(await screen.findByText("Re-enrich"));
@@ -693,7 +730,7 @@ describe("CaptureScreen — Edit during enrichment", () => {
     renderScreen();
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "my idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(writeRawIdea).toHaveBeenCalledTimes(1));
     const created = vi.mocked(writeRawIdea).mock.calls[0][1];
     expect(created).toBeInstanceOf(Date);
@@ -701,7 +738,7 @@ describe("CaptureScreen — Edit during enrichment", () => {
     fireEvent.click(await screen.findByText("Edit"));
     const reopened = await screen.findByDisplayValue("my idea");
     fireEvent.change(reopened, { target: { value: "my edited idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     await waitFor(() =>
       expect(rewriteRawIdea).toHaveBeenCalledWith(
@@ -730,13 +767,13 @@ describe("CaptureScreen — Edit during enrichment", () => {
     renderScreen();
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "my idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(writeRawIdea).toHaveBeenCalledTimes(1));
 
     fireEvent.click(await screen.findByText("Edit"));
     const reopened = await screen.findByDisplayValue("my idea");
     fireEvent.change(reopened, { target: { value: "my edited idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     await waitFor(() =>
       expect(rewriteRawIdea).toHaveBeenCalledWith(
@@ -757,7 +794,7 @@ describe("CaptureScreen — Edit during enrichment", () => {
     renderScreen("journal");
     const input = await screen.findByPlaceholderText("Transcript — speak or type");
     fireEvent.change(input, { target: { value: "walked the dog" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     fireEvent.click(await screen.findByText("Edit"));
     expect(await screen.findByDisplayValue("walked the dog")).toBeTruthy();
@@ -765,7 +802,7 @@ describe("CaptureScreen — Edit during enrichment", () => {
     enrich.resolve({ markdown: "# Journal\n", model: "m" });
     await waitFor(() => expect(screen.getByDisplayValue("walked the dog")).toBeTruthy());
     // No preview card — the abandoned result never reached the UI.
-    expect(screen.queryByText("Save")).toBeNull();
+    expect(screen.queryByText("Preview")).toBeNull();
   });
 
   it("person: keeps the card text and ignores the late enrichment", async () => {
@@ -775,14 +812,14 @@ describe("CaptureScreen — Edit during enrichment", () => {
     renderScreen("person");
     const input = await screen.findByPlaceholderText("Card text — scan or type");
     fireEvent.change(input, { target: { value: "Ada Lovelace" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     fireEvent.click(await screen.findByText("Edit"));
     expect(await screen.findByDisplayValue("Ada Lovelace")).toBeTruthy();
 
     enrich.resolve({ markdown: "# Ada\n", model: "m" });
     await waitFor(() => expect(screen.getByDisplayValue("Ada Lovelace")).toBeTruthy());
-    expect(screen.queryByText("Save")).toBeNull();
+    expect(screen.queryByText("Preview")).toBeNull();
   });
 
   it("journal: a late enrichment FAILURE is also swallowed after Edit", async () => {
@@ -798,7 +835,7 @@ describe("CaptureScreen — Edit during enrichment", () => {
     renderScreen("journal");
     const input = await screen.findByPlaceholderText("Transcript — speak or type");
     fireEvent.change(input, { target: { value: "walked the dog" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     fireEvent.click(await screen.findByText("Edit"));
 
     reject(new Error("network down"));
@@ -820,18 +857,18 @@ describe("CaptureScreen — Edit race conditions", () => {
     const { navigation } = renderScreen();
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "my idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(writeRawIdea).toHaveBeenCalled());
 
     fireEvent.click(await screen.findByText("Edit"));
     const reopened = await screen.findByDisplayValue("my idea");
     fireEvent.change(reopened, { target: { value: "my edited idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(rewriteRawIdea).toHaveBeenCalled());
 
     // Submit #1's abandoned call finally lands, while #2 is still in flight.
     first.resolve({ kind: "updated", markdown: "# Stale\n" });
-    await waitFor(() => expect(screen.getByText(/structuring the note/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/tidying it up/)).toBeTruthy());
     expect(navigation.goBack).not.toHaveBeenCalled();
 
     // Submit #2 still owns the screen and completes normally.
@@ -855,7 +892,7 @@ describe("CaptureScreen — Edit race conditions", () => {
     renderScreen();
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "my idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     // Tap Edit while the write is still in flight.
     fireEvent.click(await screen.findByText("Edit"));
@@ -868,7 +905,7 @@ describe("CaptureScreen — Edit race conditions", () => {
 
     const reopened = await screen.findByDisplayValue("my idea");
     fireEvent.change(reopened, { target: { value: "my edited idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     await waitFor(() => expect(rewriteRawIdea).toHaveBeenCalled());
     expect(rewriteRawIdea).toHaveBeenCalledWith(
@@ -892,7 +929,7 @@ describe("CaptureScreen — Edit race conditions", () => {
     renderScreen();
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "my idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     fireEvent.click(await screen.findByText("Edit"));
 
     write.resolve({
@@ -918,7 +955,7 @@ describe("CaptureScreen — Edit during a multi-await continuation", () => {
     renderScreen();
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "my idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(recordCapture).toHaveBeenCalled());
 
     fireEvent.click(await screen.findByText("Edit"));
@@ -927,7 +964,7 @@ describe("CaptureScreen — Edit during a multi-await continuation", () => {
 
     const reopened = await screen.findByDisplayValue("my idea");
     fireEvent.change(reopened, { target: { value: "my edited idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     await waitFor(() => expect(rewriteRawIdea).toHaveBeenCalled());
     expect(rewriteRawIdea).toHaveBeenCalledWith(
@@ -947,7 +984,7 @@ describe("CaptureScreen — Edit during a multi-await continuation", () => {
     renderScreen("journal");
     const input = await screen.findByPlaceholderText("Transcript — speak or type");
     fireEvent.change(input, { target: { value: "walked the dog" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(saveRawJournalOffline).toHaveBeenCalled());
 
     fireEvent.click(await screen.findByText("Edit"));
@@ -961,13 +998,13 @@ describe("CaptureScreen — Edit during a multi-await continuation", () => {
     });
 
     await waitFor(() => expect(screen.getByDisplayValue("walked the dog")).toBeTruthy());
-    expect(screen.queryByText("Saved to vault")).toBeNull();
+    expect(screen.queryByText("Saved")).toBeNull();
     expect(clearDraftMock).not.toHaveBeenCalled();
 
     // The entry IS in the day file (the write was already in flight), so the next
     // Send must resume it — not append a second copy.
     vi.mocked(saveRawJournalOffline).mockClear();
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(editRawJournalEntry).toHaveBeenCalled());
     expect(editRawJournalEntry).toHaveBeenCalledWith(
       expect.objectContaining({ date: "2026-12-03", id: "k3x9a-q7w2", text: "walked the dog" }),
@@ -988,7 +1025,7 @@ describe("CaptureScreen — Edit during a multi-await continuation", () => {
     renderScreen();
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "my idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(persistAttachments).toHaveBeenCalled());
 
     fireEvent.click(await screen.findByText("Edit"));
@@ -996,7 +1033,7 @@ describe("CaptureScreen — Edit during a multi-await continuation", () => {
 
     const reopened = await screen.findByDisplayValue("my idea");
     fireEvent.change(reopened, { target: { value: "my edited idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     await waitFor(() => expect(writeRawIdea).toHaveBeenCalled());
     // Nothing reached disk before the Edit, so this is a fresh capture — one
@@ -1033,7 +1070,7 @@ describe("CaptureScreen — Edit during a multi-await continuation", () => {
     renderScreen();
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "my idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     const editButton = await screen.findByText("Edit");
     fireEvent.click(editButton);
@@ -1051,10 +1088,10 @@ describe("CaptureScreen — Edit during a multi-await continuation", () => {
 
     // The resubmit owns the screen from here; no stale Edit may pull it back.
     fireEvent.change(reopened, { target: { value: "my edited idea" } });
-    fireEvent.click(screen.getByText("Send"));
-    await waitFor(() => expect(screen.getByText(/structuring the note/)).toBeTruthy());
+    fireEvent.click(screen.getByText("Save"));
+    await waitFor(() => expect(screen.getByText(/tidying it up/)).toBeTruthy());
     await Promise.resolve();
-    expect(screen.getByText(/structuring the note/)).toBeTruthy();
+    expect(screen.getByText(/tidying it up/)).toBeTruthy();
   });
 
   it("a resumed submit waits for the interrupted recordCapture before rewriting history", async () => {
@@ -1067,13 +1104,13 @@ describe("CaptureScreen — Edit during a multi-await continuation", () => {
     renderScreen();
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "my idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(recordCapture).toHaveBeenCalledTimes(1));
 
     fireEvent.click(await screen.findByText("Edit"));
     const reopened = await screen.findByDisplayValue("my idea");
     fireEvent.change(reopened, { target: { value: "my edited idea" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     // The resubmit has already rewritten the note on disk, so it is past the
     // point where the unguarded version reached the history.
@@ -1119,16 +1156,16 @@ describe("CaptureScreen (journal) — places", () => {
   it("shows the Places field for Journal captures only", async () => {
     renderScreen("journal");
     await screen.findByPlaceholderText("Transcript — speak or type");
-    fireEvent.click(screen.getByLabelText("Add tags, location, or attachments"));
-    expect(await screen.findByText("Tags & details")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Add tags, location or files"));
+    expect(await screen.findByText("Add tags, place or files")).toBeTruthy();
     expect(screen.getByPlaceholderText("Rud-Alpe, or https://maps.app.goo.gl/…")).toBeTruthy();
   });
 
   it("shows no Places field for Idea captures", async () => {
     renderScreen("idea");
     await screen.findByPlaceholderText("What's on your mind?");
-    fireEvent.click(screen.getByLabelText("Add tags, location, or attachments"));
-    expect(await screen.findByText("Tags & details")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Add tags, location or files"));
+    expect(await screen.findByText("Add tags, place or files")).toBeTruthy();
     expect(
       screen.queryByPlaceholderText("Rud-Alpe, or https://maps.app.goo.gl/…"),
     ).toBeNull();
@@ -1151,13 +1188,13 @@ describe("CaptureScreen (journal) — places", () => {
     const transcript = await screen.findByPlaceholderText("Transcript — speak or type");
     fireEvent.change(transcript, { target: { value: "three stops today" } });
 
-    fireEvent.click(screen.getByLabelText("Add tags, location, or attachments"));
-    await screen.findByText("Tags & details");
+    fireEvent.click(screen.getByLabelText("Add tags, location or files"));
+    await screen.findByText("Add tags, place or files");
     await addPlace("Rud-Alpe", 47.2011, 10.1166);
     await addPlace("Lech", 47.2063, 10.1435);
     fireEvent.click(screen.getByText("Done"));
 
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(screen.getByText("Save")).toBeTruthy());
     fireEvent.click(screen.getByText("Save"));
 
@@ -1184,8 +1221,8 @@ describe("CaptureScreen — no Contact fallthrough", () => {
     renderScreen("photo");
     const input = await screen.findByPlaceholderText("Card text — scan or type");
     fireEvent.change(input, { target: { value: "not a card" } });
-    fireEvent.click(screen.getByText("Send"));
-    expect(await screen.findByText("Send")).toBeTruthy(); // back to input
+    fireEvent.click(screen.getByText("Save"));
+    expect(await screen.findByText("Save")).toBeTruthy(); // back to input
     expect(enrichPerson).not.toHaveBeenCalled();
     expect(writeRawIdea).not.toHaveBeenCalled();
   });
@@ -1235,7 +1272,7 @@ describe("CaptureScreen (note)", () => {
     const { navigation } = renderScreen("note");
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "Weekend errands\n- [ ] call the dentist" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
     expect(writeRawIdea).toHaveBeenCalledWith(
@@ -1260,7 +1297,7 @@ describe("CaptureScreen (note)", () => {
     const { navigation } = renderScreen("note");
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "- [ ] call the dentist" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
     expect(writeRawIdea).toHaveBeenCalledWith(
@@ -1281,7 +1318,7 @@ describe("CaptureScreen (note)", () => {
     renderScreen("note");
     const input = await screen.findByPlaceholderText("What's on your mind?");
     fireEvent.change(input, { target: { value: "- [ ] call the dentist" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     // An in-place retry of the raw note already on disk, in the vault it was
     // captured into — the drain must neither write a twin nor follow a later
@@ -1311,8 +1348,8 @@ describe("CaptureScreen (person) — offline", () => {
     const view = renderScreen("person");
     const input = await screen.findByPlaceholderText("Card text — scan or type");
     fireEvent.change(input, { target: { value: "Ada Lovelace" } });
-    fireEvent.click(screen.getByText("Send"));
-    await screen.findByText("Saved to vault");
+    fireEvent.click(screen.getByText("Save"));
+    await screen.findByText("Saved");
     return view;
   }
 
@@ -1356,7 +1393,7 @@ describe("CaptureScreen (person) — offline", () => {
     renderScreen("person");
     const input = await screen.findByPlaceholderText("Card text — scan or type");
     fireEvent.change(input, { target: { value: "Ada Lovelace" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(saveRawPersonOffline).toHaveBeenCalled());
 
     fireEvent.click(await screen.findByText("Edit"));
@@ -1368,10 +1405,10 @@ describe("CaptureScreen (person) — offline", () => {
       historyWrite: Promise.resolve(),
     });
     await waitFor(() => expect(screen.getByDisplayValue("Ada Lovelace")).toBeTruthy());
-    expect(screen.queryByText("Saved to vault")).toBeNull();
+    expect(screen.queryByText("Saved")).toBeNull();
 
     vi.mocked(saveRawPersonOffline).mockClear();
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(saveRawPersonOffline).toHaveBeenCalled());
     expect(saveRawPersonOffline).toHaveBeenCalledWith(
       expect.objectContaining({ resumeFilepath: "file:///v/People/ada-lovelace.md" }),
@@ -1392,7 +1429,7 @@ describe("CaptureScreen (person) — offline", () => {
     expect(await screen.findByDisplayValue("Ada Lovelace")).toBeTruthy();
 
     vi.mocked(saveRawPersonOffline).mockClear();
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(saveRawPersonOffline).toHaveBeenCalled());
     expect(saveRawPersonOffline).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1410,7 +1447,7 @@ describe("CaptureScreen (person) — offline", () => {
     renderScreen("person");
     const input = await screen.findByPlaceholderText("Card text — scan or type");
     fireEvent.change(input, { target: { value: "Ada Lovelace" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     expect(await screen.findByText("bad api key")).toBeTruthy();
     expect(saveRawPersonOffline).not.toHaveBeenCalled();
@@ -1426,8 +1463,8 @@ describe("CaptureScreen (journal) — offline", () => {
     const view = renderScreen("journal");
     const input = await screen.findByPlaceholderText("Transcript — speak or type");
     fireEvent.change(input, { target: { value } });
-    fireEvent.click(screen.getByText("Send"));
-    await screen.findByText("Saved to vault");
+    fireEvent.click(screen.getByText("Save"));
+    await screen.findByText("Saved");
     return view;
   }
 
@@ -1515,7 +1552,7 @@ describe("CaptureScreen (journal) — offline", () => {
     // The user deleted that entry in Obsidian meanwhile.
     vi.mocked(editRawJournalEntry).mockResolvedValueOnce(null);
     vi.mocked(enrichJournal).mockRejectedValueOnce(OFFLINE);
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     // Nothing to resume, so the words are captured again rather than lost.
     await waitFor(() => expect(saveRawJournalOffline).toHaveBeenCalledTimes(1));
@@ -1537,7 +1574,7 @@ describe("CaptureScreen (journal) — offline", () => {
     expect(apply?.()).toBe(false);
 
     vi.mocked(saveRawJournalOffline).mockClear();
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(editRawJournalEntry).toHaveBeenCalled());
     expect(editRawJournalEntry).toHaveBeenCalledWith(
       expect.objectContaining({ id: "k3x9a-q7w2", text: "walked to the office" }),
@@ -1562,7 +1599,7 @@ describe("CaptureScreen (journal) — offline", () => {
 
     const second = deferred<Awaited<ReturnType<typeof finishJournalEntry>>>();
     vi.mocked(finishJournalEntry).mockReturnValueOnce(second.promise);
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(editRawJournalEntry).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(finishJournalEntry).toHaveBeenCalledTimes(2));
 
@@ -1571,7 +1608,7 @@ describe("CaptureScreen (journal) — offline", () => {
     expect(await screen.findByDisplayValue("walked to the office")).toBeTruthy();
 
     vi.mocked(saveRawJournalOffline).mockClear();
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(editRawJournalEntry).toHaveBeenCalledTimes(2));
     expect(saveRawJournalOffline).not.toHaveBeenCalled();
     first.resolve({ kind: "cancelled" });
@@ -1585,7 +1622,7 @@ describe("CaptureScreen (journal) — offline", () => {
     renderScreen("journal");
     const input = await screen.findByPlaceholderText("Transcript — speak or type");
     fireEvent.change(input, { target: { value: "walked the dog" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
 
     expect(await screen.findByText("bad api key")).toBeTruthy();
     expect(saveRawJournalOffline).not.toHaveBeenCalled();
@@ -1597,7 +1634,7 @@ describe("CaptureScreen (journal) — offline", () => {
     renderScreen("journal");
     const input = await screen.findByPlaceholderText("Transcript — speak or type");
     fireEvent.change(input, { target: { value: "walked the dog" } });
-    fireEvent.click(screen.getByText("Send"));
+    fireEvent.click(screen.getByText("Save"));
     expect(await screen.findByText("Save")).toBeTruthy();
     expect(saveRawJournalOffline).not.toHaveBeenCalled();
   });

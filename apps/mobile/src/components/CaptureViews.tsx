@@ -23,17 +23,19 @@ import { IDEA_STATUSES, type IdeaStatus } from "@carnet/shared";
 interface CaptureActionBarProps {
   /** One quiet summary line for what's staged behind the "+" sheet (tags /
    * attachments / location) — empty string hides the text but keeps the
-   * layout slot so Send doesn't shift. */
+   * layout slot so Save doesn't shift. */
   metaSummary: string;
   onOpenMeta: () => void;
   onSubmit: () => void;
   canSubmit: boolean;
+  /** Plain-language reason Save is disabled; shown only while it is. */
+  disabledHint?: string;
   queueDepth: number;
   error: string | null;
 }
 
 /** The distraction-free input's single action bar: metadata tucked behind
- * "+" (never blocks writing), Send as the one filled CTA, plus the
+ * "+" (never blocks writing), Save as the one filled CTA, plus the
  * queue-depth and error helper lines beneath it. Presentational —
  * CaptureScreen owns all the state and threads it in. */
 export function CaptureActionBar({
@@ -41,6 +43,7 @@ export function CaptureActionBar({
   onOpenMeta,
   onSubmit,
   canSubmit,
+  disabledHint,
   queueDepth,
   error,
 }: CaptureActionBarProps) {
@@ -50,7 +53,8 @@ export function CaptureActionBar({
       <View style={styles.actionBar}>
         <IconButton
           icon="plus-circle-outline"
-          size={26}
+          size={28}
+          style={styles.plusButton}
           onPress={() => {
             // Dismiss the keyboard first: in dark mode a still-open keyboard
             // renders over the near-black sheet and makes it look like the
@@ -58,7 +62,7 @@ export function CaptureActionBar({
             Keyboard.dismiss();
             onOpenMeta();
           }}
-          accessibilityLabel="Add tags, location, or attachments"
+          accessibilityLabel="Add tags, location or files"
         />
         {metaSummary ? (
           <Text
@@ -78,13 +82,18 @@ export function CaptureActionBar({
           disabled={!canSubmit}
           contentStyle={styles.sendContent}
         >
-          Send
+          Save
         </Button>
       </View>
+      {!canSubmit && disabledHint ? (
+        <HelperText type="info" visible>
+          {disabledHint}
+        </HelperText>
+      ) : null}
       {queueDepth > 0 && (
         <HelperText type="info" visible>
-          {queueDepth} capture{queueDepth > 1 ? "s" : ""} waiting for
-          enrichment — they'll finish automatically.
+          {queueDepth} note{queueDepth > 1 ? "s" : ""} saved, waiting to be
+          tidied up — that happens automatically.
         </HelperText>
       )}
       {error && (
@@ -97,7 +106,7 @@ export function CaptureActionBar({
 }
 
 interface CaptureSubmittingViewProps {
-  /** Names which backend the "structuring the note…" label attributes the
+  /** Names which backend the "tidying up the note…" label attributes the
    * work to, so it never claims a hardcoded provider while a local backend
    * enriches. */
   llmBackend: "omniroute" | "local";
@@ -122,10 +131,15 @@ export function CaptureSubmittingView({
       <ActivityIndicator animating size="large" />
       <Text variant="bodyMedium" style={styles.loadingText}>
         {llmBackend === "local"
-          ? "Local LLM is structuring the note…"
-          : `${providerLabel} is structuring the note…`}
+          ? "Saving your note and tidying it up on this device…"
+          : `Saving your note and tidying it up with ${providerLabel}…`}
       </Text>
-      <Button mode="text" onPress={onEditInstead} accessibilityLabel="Edit before enriching">
+      <Button
+        mode="text"
+        onPress={onEditInstead}
+        contentStyle={styles.minTap}
+        accessibilityLabel="Edit before tidying up"
+      >
         Edit
       </Button>
     </View>
@@ -197,7 +211,7 @@ export function CaptureMetaSheet({
           },
         ]}
       >
-        <Text variant="titleMedium">Tags & details</Text>
+        <Text variant="titleMedium">{showAttachments ? "Add tags, place or files" : "Add tags or place"}</Text>
         <TagInput tags={tags} onChange={onTagsChange} knownTags={knownTags} />
         <LocationChip location={location} onChange={onLocationChange} />
         {showPlaces && <PlacesEditor places={places} onChange={onPlacesChange} />}
@@ -207,7 +221,7 @@ export function CaptureMetaSheet({
               <Button
                 icon="image"
                 mode="contained-tonal"
-                compact
+                contentStyle={styles.minTap}
                 onPress={() => onAddAttachment(true)}
               >
                 Image
@@ -215,7 +229,7 @@ export function CaptureMetaSheet({
               <Button
                 icon="paperclip"
                 mode="contained-tonal"
-                compact
+                contentStyle={styles.minTap}
                 onPress={() => onAddAttachment(false)}
               >
                 File
@@ -242,7 +256,7 @@ export function CaptureMetaSheet({
             )}
           </View>
         )}
-        <Button mode="text" onPress={onDismiss}>
+        <Button mode="text" onPress={onDismiss} contentStyle={styles.minTap}>
           Done
         </Button>
       </Modal>
@@ -258,9 +272,13 @@ interface CapturePreviewCardProps {
   showStatusRow: boolean;
   currentStatus: string | null;
   onPromote: (status: IdeaStatus) => void;
+  /** A status change is in flight; chips show a spinner and ignore taps. */
+  promoting?: boolean;
   showSource: boolean;
   onToggleSource: () => void;
   onSave: () => void;
+  /** Throw the preview away without saving. Omit once the note is on disk. */
+  onDiscard?: () => void;
   error: string | null;
 }
 
@@ -273,9 +291,11 @@ export function CapturePreviewCard({
   showStatusRow,
   currentStatus,
   onPromote,
+  promoting = false,
   showSource,
   onToggleSource,
   onSave,
+  onDiscard,
   error,
 }: CapturePreviewCardProps) {
   return (
@@ -284,17 +304,19 @@ export function CapturePreviewCard({
       <Card.Content>
         {showStatusRow && (
           <View style={styles.statusRow}>
+            <Text variant="labelMedium">Status</Text>
             {IDEA_STATUSES.map((s) => (
               <Chip
                 key={s}
                 selected={currentStatus === s}
+                disabled={promoting}
                 onPress={() => onPromote(s)}
                 style={styles.statusChip}
-                compact
               >
                 {s}
               </Chip>
             ))}
+            {promoting && <ActivityIndicator animating size="small" />}
           </View>
         )}
         <Text selectable style={showSource ? styles.previewSource : styles.previewRendered}>
@@ -302,10 +324,15 @@ export function CapturePreviewCard({
         </Text>
       </Card.Content>
       <Card.Actions>
-        <Button mode="text" compact onPress={onToggleSource}>
-          {showSource ? "View rendered" : "View source"}
+        {onDiscard ? (
+          <Button mode="text" onPress={onDiscard} contentStyle={styles.minTap}>
+            Discard
+          </Button>
+        ) : null}
+        <Button mode="text" onPress={onToggleSource} contentStyle={styles.minTap}>
+          {showSource ? "Show formatted" : "Show Markdown"}
         </Button>
-        <Button onPress={onSave} mode="contained">
+        <Button onPress={onSave} mode="contained" contentStyle={styles.minTap}>
           Save
         </Button>
       </Card.Actions>
@@ -346,11 +373,11 @@ export function CaptureSavedCard({
 }: CaptureSavedCardProps) {
   return (
     <Card style={styles.previewCard}>
-      <Card.Title title="Saved to vault" />
+      <Card.Title title="Saved" />
       <Card.Content>
         {degradedReason ? (
           <Banner visible icon="alert" actions={[]} style={styles.degradedBanner}>
-            {`Your note is safe in the vault. Tidying it up didn't work (${degradedReason}) — tap Re-enrich to try again, or just edit it in Obsidian.`}
+            {`Your note is saved. Tidying it up didn't work (${degradedReason}). Tap Re-enrich to try again, or just edit it in Obsidian.`}
           </Banner>
         ) : null}
         {enrichNotice ? (
@@ -362,17 +389,17 @@ export function CaptureSavedCard({
           {savedFilepath ?? ""}
         </Text>
         <HelperText type="info" visible>
-          Open Obsidian (or your editor) on the synced folder to read and edit.
-          Carnet is intake-only.
+          Your note is in your vault folder. Open it in Obsidian to read or edit
+          it — Carnet only captures.
         </HelperText>
       </Card.Content>
       <Card.Actions>
         {canEnrich ? (
-          <Button mode="text" onPress={onReEnrich}>
+          <Button mode="text" onPress={onReEnrich} contentStyle={styles.minTap}>
             {degradedReason ? "Re-enrich" : "Enrich"}
           </Button>
         ) : null}
-        <Button mode="contained" onPress={onDone}>
+        <Button mode="contained" onPress={onDone} contentStyle={styles.minTap}>
           Done
         </Button>
       </Card.Actions>
@@ -388,8 +415,10 @@ const styles = StyleSheet.create({
   previewCard: { marginTop: 8 },
   previewSource: { fontFamily: "monospace", fontSize: 12, marginTop: 12 },
   previewRendered: { fontSize: 13, lineHeight: 20, marginTop: 12 },
-  statusRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
-  statusChip: {},
+  statusRow: { flexDirection: "row", gap: 8, flexWrap: "wrap", alignItems: "center" },
+  statusChip: { minHeight: MIN_TAP_TARGET, justifyContent: "center" },
+  minTap: { minHeight: MIN_TAP_TARGET },
+  plusButton: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET },
   degradedBanner: { marginBottom: 8 },
   actionBar: {
     flexDirection: "row",
@@ -399,7 +428,7 @@ const styles = StyleSheet.create({
     minHeight: MIN_TAP_TARGET,
   },
   metaSummary: { flex: 1 },
-  sendContent: { paddingHorizontal: 16 },
+  sendContent: { paddingHorizontal: 16, minHeight: MIN_TAP_TARGET },
   loading: { paddingVertical: 64, alignItems: "center", gap: 12 },
   loadingText: { opacity: 0.8 },
 });
