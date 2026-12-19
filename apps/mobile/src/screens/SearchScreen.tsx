@@ -37,6 +37,9 @@ import { AskExplainerDialog } from "../components/AskExplainerDialog";
 import { getSettings } from "../lib/settings";
 import { captureVaultContext, type VaultContext } from "../lib/vaultContext";
 import { resolveContextRoot } from "../lib/vaultRoot";
+import { presetFilters } from "../lib/searchPreset";
+import { askSubtitle, bodyMatchesHeading, resultsHeading, searchEmptyMessage } from "../lib/searchCopy";
+import { formatUpdatedLabel } from "../lib/refreshLabel";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Search">;
 
@@ -66,13 +69,20 @@ export default function SearchScreen({ route, navigation }: Props) {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [modeFilter, setModeFilter] = useState<CaptureMode | null>(null);
+  const [modeFilter, setModeFilter] = useState<CaptureMode | null>(
+    presetFilters(route.params?.preset)?.mode ?? null,
+  );
   const [tagFilters, setTagFilters] = useState<string[]>(
     route.params?.tag ? [route.params.tag] : [],
   );
   // Filter pills are hidden until the user asks for them (goal 4: filters
   // collapse into pills only when tapped, never permanently docked).
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(
+    Boolean(route.params?.tag) || Boolean(route.params?.preset),
+  );
+  // Arriving from a tag or a shortcut already has a purpose — don't pop the
+  // keyboard over the results.
+  const [autoFocus] = useState(!route.params?.tag && !route.params?.preset);
 
   // Phase 2: on-demand full-text body search, explicit-trigger only. Reset
   // (and cancel any in-flight scan) whenever the query changes — a query
@@ -170,6 +180,16 @@ export default function SearchScreen({ route, navigation }: Props) {
     setTagFilters((prev) => (prev.includes(tag) ? prev : [...prev, tag]));
   }, [route.params?.tag]);
 
+  // A preset handed in by another screen (e.g. Home's Journal chip) applies
+  // its filters when it changes.
+  useEffect(() => {
+    const filters = presetFilters(route.params?.preset);
+    if (!filters) return;
+    setModeFilter(filters.mode);
+    if (filters.query) setQuery(filters.query);
+    setFiltersOpen(true);
+  }, [route.params?.preset]);
+
   useFocusEffect(
     useCallback(() => {
       let active = true;
@@ -262,6 +282,7 @@ export default function SearchScreen({ route, navigation }: Props) {
   );
 
   const hasActiveFilters = modeFilter !== null || tagFilters.length > 0;
+  const updatedLabel = formatUpdatedLabel(index?.builtAt);
 
   const noteForUri = useCallback(
     (uri: string) => index?.notes.find((n) => n.uri === uri),
@@ -392,16 +413,14 @@ export default function SearchScreen({ route, navigation }: Props) {
       }}
     >
       {bodyScan === "idle" && (
-        <Pressable
+        <Button
+          mode="contained-tonal"
+          icon="text-search"
           onPress={startBodySearch}
-          style={styles.pillHit}
-          accessibilityRole="button"
-          accessibilityLabel="Search note contents"
+          contentStyle={{ minHeight: MIN_TAP_TARGET }}
         >
-          <Text variant="labelLarge" style={{ color: theme.colors.primary }}>
-            Search note contents
-          </Text>
-        </Pressable>
+          Search inside notes
+        </Button>
       )}
       {bodyScan === "scanning" && (
         <View style={{ gap: theme.carnet.spacing.sm }}>
@@ -443,6 +462,9 @@ export default function SearchScreen({ route, navigation }: Props) {
             </Text>
           </Pressable>
         </View>
+      )}
+      {bodyMatches.length > 0 && (
+        <Text variant="titleSmall">{bodyMatchesHeading(bodyMatches.length)}</Text>
       )}
       {bodyMatches.slice(0, MAX_RENDERED_MATCHES).map((match) => {
         const meta = noteForUri(match.uri);
@@ -492,7 +514,7 @@ export default function SearchScreen({ route, navigation }: Props) {
           placeholder="Search notes"
           value={query}
           onChangeText={setQuery}
-          autoFocus
+          autoFocus={autoFocus}
           autoCapitalize="none"
           autoCorrect={false}
           traileringIcon={filtersOpen ? "filter-variant-remove" : "filter-variant"}
@@ -515,7 +537,6 @@ export default function SearchScreen({ route, navigation }: Props) {
                   style={styles.pillHit}
                   onPress={() => {
                     setModeFilter((prev) => (prev === mode ? null : mode));
-                    setFiltersOpen(false);
                   }}
                   accessibilityRole="button"
                   accessibilityLabel={`Filter by ${label}`}
@@ -532,7 +553,6 @@ export default function SearchScreen({ route, navigation }: Props) {
                   style={styles.pillHit}
                   onPress={() => {
                     toggleTag(tag);
-                    setFiltersOpen(false);
                   }}
                   accessibilityRole="button"
                   accessibilityLabel={`Filter by tag ${tag}`}
@@ -545,7 +565,7 @@ export default function SearchScreen({ route, navigation }: Props) {
         )}
 
         {/* Active filters — dismissible stamps, shown whenever set. */}
-        {!filtersOpen && hasActiveFilters && (
+        {hasActiveFilters && (
           <View style={[styles.pillRow, { gap: theme.carnet.spacing.sm }]}>
             {modeFilter && (
               <Pressable
@@ -604,12 +624,22 @@ export default function SearchScreen({ route, navigation }: Props) {
             },
           ]}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+          ListHeaderComponent={
+            results.length > 0 ? (
+              <View style={{ gap: 2, paddingBottom: theme.carnet.spacing.xs }}>
+                <Text variant="titleSmall">{resultsHeading(results.length, query.trim().length > 0)}</Text>
+                {updatedLabel && (
+                  <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
+                    {updatedLabel}
+                  </Text>
+                )}
+              </View>
+            ) : null
+          }
           ListFooterComponent={bodySearchFooter}
           ListEmptyComponent={
-            <Text variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
-              {query.trim() || hasActiveFilters
-                ? "Nothing matches — try fewer filters or different words."
-                : "No notes yet — capture something first."}
+            <Text variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant, textAlign: "center" }}>
+              {searchEmptyMessage({ hasQuery: query.trim().length > 0, hasFilters: hasActiveFilters })}
             </Text>
           }
         />
@@ -625,6 +655,9 @@ export default function SearchScreen({ route, navigation }: Props) {
           <Button mode="contained-tonal" onPress={() => void handleAskPress()}>
             {askCount === 1 ? "Ask about this 1 note" : `Ask about these ${askCount} notes`}
           </Button>
+          <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant, textAlign: "center", paddingTop: 4 }}>
+            {askSubtitle(askCount)}
+          </Text>
         </View>
       )}
 

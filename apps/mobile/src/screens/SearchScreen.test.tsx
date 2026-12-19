@@ -107,7 +107,7 @@ function makeNavigation() {
   };
 }
 
-function renderScreen(params?: { tag?: string }) {
+function renderScreen(params?: { tag?: string; preset?: "journal" }) {
   const navigation = makeNavigation();
   render(
     <PaperProvider theme={carnetLight}>
@@ -164,6 +164,31 @@ describe("SearchScreen", () => {
     expect(screen.getByLabelText("Remove tag filter sports")).toBeTruthy();
   });
 
+  it("applies the journal preset as a mode filter and keeps the filter panel open", async () => {
+    renderScreen({ preset: "journal" });
+    await screen.findByText("A journal day");
+    await waitFor(() =>
+      expect(vi.mocked(searchNotes)).toHaveBeenLastCalledWith(
+        expect.anything(), expect.any(String), { mode: "journal" }),
+    );
+    expect(screen.getByLabelText("Remove Journal filter")).toBeTruthy();
+    // Panel stays open: toggling a pill does not collapse it.
+    fireEvent.click(await screen.findByLabelText("Filter by tag qa-test"));
+    expect(screen.getByLabelText("Filter by Note")).toBeTruthy();
+  });
+
+  it("does not autofocus the search box when arriving from a tag", async () => {
+    renderScreen({ tag: "sports" });
+    await screen.findByText("A journal day");
+    expect(document.activeElement).not.toBe(screen.getByPlaceholderText("Search notes"));
+  });
+
+  it("shows group headings and an Updated line", async () => {
+    renderScreen();
+    await screen.findByText("First idea");
+    expect(screen.getByText(/^\d+ notes?$/)).toBeTruthy();
+  });
+
   it("opens a result via entry resolution", async () => {
     const { navigation } = renderScreen();
     fireEvent.click(await screen.findByText("First idea"));
@@ -193,16 +218,16 @@ describe("SearchScreen", () => {
 });
 
 describe("body search", () => {
-  it("shows the 'Search note contents' button only once a query is typed", async () => {
+  it("shows the 'Search inside notes' button only once a query is typed", async () => {
     renderScreen();
     await screen.findByText("First idea");
-    expect(screen.queryByText("Search note contents")).toBeNull();
+    expect(screen.queryByText("Search inside notes")).toBeNull();
 
     const input = screen.getByPlaceholderText("Search notes") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "hello" } });
     input.dispatchEvent(new Event("input", { bubbles: true }));
 
-    await waitFor(() => expect(screen.getByText("Search note contents")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Search inside notes")).toBeTruthy());
   });
 
   it("streams body matches as they resolve and shows a progress line", async () => {
@@ -225,8 +250,8 @@ describe("body search", () => {
     fireEvent.change(input, { target: { value: "hello" } });
     input.dispatchEvent(new Event("input", { bubbles: true }));
 
-    await waitFor(() => expect(screen.getByText("Search note contents")).toBeTruthy());
-    fireEvent.click(screen.getByText("Search note contents"));
+    await waitFor(() => expect(screen.getByText("Search inside notes")).toBeTruthy());
+    fireEvent.click(screen.getByText("Search inside notes"));
 
     await waitFor(() => expect(searchNoteBodies).toHaveBeenCalled());
 
@@ -253,8 +278,8 @@ describe("body search", () => {
     fireEvent.change(input, { target: { value: "hello" } });
     input.dispatchEvent(new Event("input", { bubbles: true }));
 
-    await waitFor(() => expect(screen.getByText("Search note contents")).toBeTruthy());
-    fireEvent.click(screen.getByText("Search note contents"));
+    await waitFor(() => expect(screen.getByText("Search inside notes")).toBeTruthy());
+    fireEvent.click(screen.getByText("Search inside notes"));
 
     fireEvent.change(input, { target: { value: "hello world" } });
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -286,8 +311,8 @@ describe("body search", () => {
     const input = screen.getByPlaceholderText("Search notes") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "hello" } });
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    await waitFor(() => expect(screen.getByText("Search note contents")).toBeTruthy());
-    fireEvent.click(screen.getByText("Search note contents"));
+    await waitFor(() => expect(screen.getByText("Search inside notes")).toBeTruthy());
+    fireEvent.click(screen.getByText("Search inside notes"));
     await waitFor(() => expect(searchNoteBodies).toHaveBeenCalledTimes(1));
     expect(vi.mocked(searchNoteBodies).mock.calls[0][4]).toEqual(
       expect.objectContaining({ uri: "file:///vault-a" }),
@@ -342,8 +367,8 @@ describe("body search", () => {
     fireEvent.change(input, { target: { value: "hello" } });
     input.dispatchEvent(new Event("input", { bubbles: true }));
 
-    await waitFor(() => expect(screen.getByText("Search note contents")).toBeTruthy());
-    fireEvent.click(screen.getByText("Search note contents"));
+    await waitFor(() => expect(screen.getByText("Search inside notes")).toBeTruthy());
+    fireEvent.click(screen.getByText("Search inside notes"));
 
     await waitFor(() => expect(searchNoteBodies).toHaveBeenCalledTimes(1));
 
@@ -367,8 +392,8 @@ describe("body search", () => {
         }),
     );
 
-    await waitFor(() => expect(screen.getByText("Search note contents")).toBeTruthy());
-    fireEvent.click(screen.getByText("Search note contents"));
+    await waitFor(() => expect(screen.getByText("Search inside notes")).toBeTruthy());
+    fireEvent.click(screen.getByText("Search inside notes"));
     await waitFor(() => expect(searchNoteBodies).toHaveBeenCalledTimes(2));
 
     onProgressB({ scanned: 1, total: 3 });
@@ -418,8 +443,8 @@ describe("body search", () => {
     fireEvent.change(input, { target: { value: "hello" } });
     input.dispatchEvent(new Event("input", { bubbles: true }));
 
-    await waitFor(() => expect(screen.getByText("Search note contents")).toBeTruthy());
-    fireEvent.click(screen.getByText("Search note contents"));
+    await waitFor(() => expect(screen.getByText("Search inside notes")).toBeTruthy());
+    fireEvent.click(screen.getByText("Search inside notes"));
     await waitFor(() => expect(searchNoteBodies).toHaveBeenCalledTimes(1));
 
     onProgressA({ scanned: 1, total: 5 });
@@ -432,7 +457,7 @@ describe("body search", () => {
     input.dispatchEvent(new Event("input", { bubbles: true }));
 
     // The new query is idle immediately — the button is back, stale match gone.
-    await waitFor(() => expect(screen.getByText("Search note contents")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Search inside notes")).toBeTruthy());
     expect(screen.queryByText("STALE_MATCH")).toBeNull();
 
     // Scan A's promise finally settles late, well after the abort. Uses an
@@ -447,7 +472,7 @@ describe("body search", () => {
     });
 
     // Must still be idle for the new query — no "Cancelled" leak, button intact.
-    expect(screen.getByText("Search note contents")).toBeTruthy();
+    expect(screen.getByText("Search inside notes")).toBeTruthy();
     expect(screen.queryByText(/Cancelled/)).toBeNull();
     expect(screen.queryByText("STALE_MATCH")).toBeNull();
   });
@@ -469,8 +494,8 @@ describe("body search", () => {
     fireEvent.change(input, { target: { value: "hello" } });
     input.dispatchEvent(new Event("input", { bubbles: true }));
 
-    await waitFor(() => expect(screen.getByText("Search note contents")).toBeTruthy());
-    fireEvent.click(screen.getByText("Search note contents"));
+    await waitFor(() => expect(screen.getByText("Search inside notes")).toBeTruthy());
+    fireEvent.click(screen.getByText("Search inside notes"));
     await waitFor(() => expect(searchNoteBodies).toHaveBeenCalled());
 
     act(() => {
@@ -503,8 +528,8 @@ describe("body search", () => {
     fireEvent.change(input, { target: { value: "hello" } });
     input.dispatchEvent(new Event("input", { bubbles: true }));
 
-    await waitFor(() => expect(screen.getByText("Search note contents")).toBeTruthy());
-    fireEvent.click(screen.getByText("Search note contents"));
+    await waitFor(() => expect(screen.getByText("Search inside notes")).toBeTruthy());
+    fireEvent.click(screen.getByText("Search inside notes"));
     await waitFor(() => expect(searchNoteBodies).toHaveBeenCalledTimes(1));
     expect(screen.getByText(/Scanning/)).toBeTruthy();
 
@@ -542,8 +567,8 @@ describe("body search", () => {
     fireEvent.change(input, { target: { value: "hello" } });
     input.dispatchEvent(new Event("input", { bubbles: true }));
 
-    await waitFor(() => expect(screen.getByText("Search note contents")).toBeTruthy());
-    fireEvent.click(screen.getByText("Search note contents"));
+    await waitFor(() => expect(screen.getByText("Search inside notes")).toBeTruthy());
+    fireEvent.click(screen.getByText("Search inside notes"));
     await waitFor(() => expect(searchNoteBodies).toHaveBeenCalledTimes(1));
 
     await act(async () => {
@@ -623,7 +648,7 @@ describe("ask entry point", () => {
     await typeQuery("hello");
 
     await waitFor(() =>
-      expect(screen.getByText("Nothing matches — try fewer filters or different words.")).toBeTruthy(),
+      expect(screen.getByText("No titles or tags match. Try Search inside notes to look through the full text.")).toBeTruthy(),
     );
     expect(screen.queryByText(/^Ask about th/)).toBeNull();
   });
@@ -662,8 +687,8 @@ describe("ask entry point", () => {
     await screen.findByText("First idea");
     await typeQuery("hello");
 
-    await waitFor(() => expect(screen.getByText("Search note contents")).toBeTruthy());
-    fireEvent.click(screen.getByText("Search note contents"));
+    await waitFor(() => expect(screen.getByText("Search inside notes")).toBeTruthy());
+    fireEvent.click(screen.getByText("Search inside notes"));
     await waitFor(() => expect(screen.getByText("…matched…")).toBeTruthy());
 
     // TWO, not three: the journal day matched both the body scan and the
