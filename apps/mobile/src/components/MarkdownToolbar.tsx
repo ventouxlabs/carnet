@@ -1,6 +1,7 @@
 import { ScrollView, StyleSheet } from "react-native";
 import { IconButton } from "react-native-paper";
 
+import { MIN_TAP_TARGET } from "../lib/theme";
 import type { FormatKind } from "../lib/markdownEdit";
 
 interface MarkdownToolbarProps {
@@ -49,6 +50,7 @@ export function MarkdownToolbar({
           key={b.kind}
           icon={b.icon}
           size={22}
+          style={styles.btn}
           disabled={disabled}
           onPress={() => onFormat(b.kind)}
           accessibilityLabel={b.label}
@@ -57,6 +59,7 @@ export function MarkdownToolbar({
       <IconButton
         icon="image-outline"
         size={22}
+        style={styles.btn}
         disabled={disabled}
         onPress={onInsertImage}
         accessibilityLabel="Insert image"
@@ -67,4 +70,6 @@ export function MarkdownToolbar({
 
 const styles = StyleSheet.create({
   bar: { alignItems: "center" },
+  // Paper's IconButton defaults to 40dp; the floor is 48 (DESIGN.md).
+  btn: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET, margin: 0 },
 });

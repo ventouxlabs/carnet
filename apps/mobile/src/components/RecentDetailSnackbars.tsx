@@ -1,5 +1,6 @@
 import { Snackbar } from "react-native-paper";
 
+import { enhanceSuccessMessage } from "../lib/noteActionCopy";
 import { karakeepSnackbarMessage } from "../lib/recentDetailView";
 
 interface RecentDetailSnackbarsProps {
@@ -15,6 +16,9 @@ interface RecentDetailSnackbarsProps {
   onDismissPhotoAttached: () => void;
   enhancedWith: string | null;
   onDismissEnhancedWith: () => void;
+  /** Generic success notice (saved, AI cleanup finished, transcript added…). */
+  notice: string | null;
+  onDismissNotice: () => void;
 }
 
 /**
@@ -35,6 +39,8 @@ export function RecentDetailSnackbars({
   onDismissPhotoAttached,
   enhancedWith,
   onDismissEnhancedWith,
+  notice,
+  onDismissNotice,
 }: RecentDetailSnackbarsProps) {
   return (
     <>
@@ -68,7 +74,11 @@ export function RecentDetailSnackbars({
         onDismiss={onDismissEnhancedWith}
         duration={2500}
       >
-        {enhancedWith ? `Enhanced with ${enhancedWith}.` : ""}
+        {enhancedWith ? enhanceSuccessMessage(enhancedWith) : ""}
+      </Snackbar>
+
+      <Snackbar visible={notice !== null} onDismiss={onDismissNotice} duration={2500}>
+        {notice ?? ""}
       </Snackbar>
 
       <Snackbar

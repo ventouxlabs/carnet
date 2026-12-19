@@ -414,6 +414,22 @@ describe("markdown save", () => {
     expect(updateCaptureTitle).not.toHaveBeenCalled();
   });
 
+  it("fires onSaved after a successful save, and not after a failed one", async () => {
+    const onSaved = vi.fn();
+    vi.mocked(updateNote).mockRejectedValueOnce(new Error("ENOSPC"));
+    const { result } = setup({ onSaved });
+    act(() => result.current.enterEdit());
+    act(() => result.current.setDraft(`${NOTE}extra`));
+    await act(async () => {
+      await result.current.handleSaveEdit();
+    });
+    expect(onSaved).not.toHaveBeenCalled();
+    await act(async () => {
+      await result.current.handleSaveEdit();
+    });
+    expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
   it("still leaves edit mode when only the best-effort title write fails", async () => {
     vi.mocked(updateCaptureTitle).mockRejectedValueOnce(new Error("AsyncStorage"));
     const { result, onBodyChange } = setup();

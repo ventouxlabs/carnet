@@ -13,6 +13,7 @@
 
 import type { CaptureEntry } from "./storage";
 import type { NoteSubdir } from "./noteSubdirs";
+import { ACTION_COPY } from "./noteActionCopy";
 
 /** Human label for a capture mode — the File info dialog and the Capture screen's header title. */
 export function formatMode(mode: CaptureEntry["mode"]): string {
@@ -51,21 +52,60 @@ export interface NoteIssueState {
   reEnrichError: string | null;
   enhanceError: string | null;
   attachPhotoError: string | null;
+  /** Moving the note to Archive failed (the screen stays open). */
+  archiveError?: string | null;
 }
 
+/** Which failure slot owns the banner — lets the screen wire Retry/Dismiss. */
+export type NoteIssueSlot =
+  | "edit"
+  | "archive"
+  | "karakeep"
+  | "transcribe"
+  | "reEnrich"
+  | "enhance"
+  | "attachPhoto";
+
 /**
- * Pick the single banner message. Precedence is deliberate: a failed SAVE is
- * the most actionable (the user's own words are at stake), then the export and
- * the two enrichment operations. Returns null when nothing failed.
+ * Pick the single banner issue. Precedence is deliberate: a failed SAVE is
+ * the most actionable (the user's own words are at stake), then a failed
+ * archive, the export and the enrichment operations. Null when nothing failed.
  */
-export function activeIssueMessage(state: NoteIssueState): string | null {
-  if (state.editError) return `Save failed: ${state.editError}`;
-  if (state.karakeepError) return `Karakeep export failed: ${state.karakeepError}`;
-  if (state.transcribeError) return `Transcribe failed: ${state.transcribeError}`;
-  if (state.reEnrichError) return `Re-enrich failed: ${state.reEnrichError}`;
-  if (state.enhanceError) return `Enhance failed: ${state.enhanceError}`;
-  if (state.attachPhotoError) return `Attach photo failed: ${state.attachPhotoError}`;
+export function activeIssue(
+  state: NoteIssueState,
+): { slot: NoteIssueSlot; message: string } | null {
+  if (state.editError)
+    return { slot: "edit", message: `${ACTION_COPY.save.failed}: ${state.editError}` };
+  if (state.archiveError)
+    return {
+      slot: "archive",
+      message: `${ACTION_COPY.archive.failed}: ${state.archiveError}`,
+    };
+  if (state.karakeepError)
+    return { slot: "karakeep", message: `Karakeep export failed: ${state.karakeepError}` };
+  if (state.transcribeError)
+    return {
+      slot: "transcribe",
+      message: `${ACTION_COPY.transcribe.failed}: ${state.transcribeError}`,
+    };
+  if (state.reEnrichError)
+    return {
+      slot: "reEnrich",
+      message: `${ACTION_COPY.reEnrich.failed}: ${state.reEnrichError}`,
+    };
+  if (state.enhanceError)
+    return {
+      slot: "enhance",
+      message: `${ACTION_COPY.enhance.failed}: ${state.enhanceError}`,
+    };
+  if (state.attachPhotoError)
+    return { slot: "attachPhoto", message: `Attach photo failed: ${state.attachPhotoError}` };
   return null;
+}
+
+/** Message-only view of {@link activeIssue}. */
+export function activeIssueMessage(state: NoteIssueState): string | null {
+  return activeIssue(state)?.message ?? null;
 }
 
 /** The long-running actions that share the inline busy row. */
@@ -79,10 +119,10 @@ export interface NoteBusyState {
 
 /** Label for the inline spinner, or null when nothing is in flight. */
 export function busyLabel(state: NoteBusyState): string | null {
-  if (state.reEnriching) return "Re-running vision enrichment…";
-  if (state.transcribing) return "Transcribing audio…";
+  if (state.reEnriching) return ACTION_COPY.reEnrich.busy;
+  if (state.transcribing) return ACTION_COPY.transcribe.busy;
   if (state.exportingKarakeep) return "Sending to Karakeep…";
-  if (state.enhancing) return "Enhancing prose…";
+  if (state.enhancing) return ACTION_COPY.enhance.busy;
   if (state.attachingPhoto) return "Attaching photo…";
   return null;
 }

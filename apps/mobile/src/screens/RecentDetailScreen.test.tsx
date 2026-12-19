@@ -196,7 +196,8 @@ vi.mock("expo-sharing", () => ({
 }));
 
 import RecentDetailScreen from "./RecentDetailScreen";
-import { readNote, updateNoteIfUnchanged } from "../lib/writer";
+import { moveToArchive, readNote, updateNote, updateNoteIfUnchanged } from "../lib/writer";
+import { getSettings } from "../lib/settings";
 import { finishPendingEnrichment, reEnrichNoteInPlace } from "../lib/finishEnrichment";
 import { removeFromHistory, updateCaptureTitleByFilepath } from "../lib/storage";
 import { attachPhotoToNote } from "../lib/attachPhotoToNote";
@@ -430,7 +431,7 @@ describe("RecentDetailScreen", () => {
 
     expect(await screen.findByText("File info")).toBeTruthy();
     // Idea notes: no re-enrich/transcribe rows, Karakeep unconfigured.
-    expect(screen.queryByText("Re-enrich")).toBeNull();
+    expect(screen.queryByText("Re-run AI cleanup")).toBeNull();
     expect(screen.queryByText("Transcribe")).toBeNull();
     expect(screen.queryByText("Send to Karakeep")).toBeNull();
 
@@ -440,8 +441,70 @@ describe("RecentDetailScreen", () => {
     // Reopen the sheet; Delete routes through the confirm dialog.
     fireEvent.click(screen.getByText("Close"));
     fireEvent.click(screen.getByLabelText("More actions"));
-    fireEvent.click(await screen.findByText("Delete"));
+    fireEvent.click(await screen.findByText("Move to Archive"));
     expect(await screen.findByText("Move to Archive?")).toBeTruthy();
+  });
+
+  describe("markdown editor (rich editor off)", () => {
+    const original = vi.mocked(getSettings).getMockImplementation();
+    beforeEach(() => {
+      vi.mocked(getSettings).mockImplementation(
+        (async () => ({ richEditorOptIn: false, karakeepUrl: "" })) as never,
+      );
+    });
+    afterEach(() => {
+      if (original) vi.mocked(getSettings).mockImplementation(original);
+    });
+
+  it("pins Save/Cancel in a bar above the editor and confirms a save with a snackbar", async () => {
+    renderScreen();
+    await screen.findByText(/Hello body text\./);
+    fireEvent.click(screen.getByLabelText("Edit note"));
+    const editor = await screen.findByDisplayValue(/Hello body text\./);
+    fireEvent.change(editor, { target: { value: `${NOTE_MD}more words\n` } });
+    fireEvent.click(await screen.findByText("Save"));
+    expect(await screen.findByText("Note saved.")).toBeTruthy();
+  });
+
+  it("shows the save error beside Save and keeps the user editing", async () => {
+    vi.mocked(updateNote).mockRejectedValueOnce(new Error("ENOSPC"));
+    renderScreen();
+    await screen.findByText(/Hello body text\./);
+    fireEvent.click(screen.getByLabelText("Edit note"));
+    const editor = await screen.findByDisplayValue(/Hello body text\./);
+    fireEvent.change(editor, { target: { value: `${NOTE_MD}more\n` } });
+    fireEvent.click(await screen.findByText("Save"));
+    expect(await screen.findByText("Save failed: ENOSPC")).toBeTruthy();
+    expect(screen.queryByText("Note saved.")).toBeNull();
+  });
+  });
+
+  it("a failed archive keeps the screen open with a dismissible Retry banner", async () => {
+    vi.mocked(moveToArchive).mockRejectedValueOnce(new Error("EACCES"));
+    const { navigation } = renderScreen();
+    await screen.findByText(/Hello body text\./);
+    openActionsSheet(navigation);
+    fireEvent.click(await screen.findByText("Move to Archive"));
+    fireEvent.click(await screen.findByText("Move to Archive"));
+
+    expect(await screen.findByText(/Couldn't move to Archive: EACCES/)).toBeTruthy();
+    expect(navigation.goBack).not.toHaveBeenCalled();
+    expect(removeFromHistory).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("Retry"));
+    await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+  });
+
+  it("Dismiss clears an error banner", async () => {
+    vi.mocked(attachPhotoToNote).mockResolvedValue({ kind: "failed", reason: "nope" });
+    const { navigation } = renderScreen();
+    await screen.findByText(/Hello body text\./);
+    openActionsSheet(navigation);
+    fireEvent.click(await screen.findByText("Attach photo"));
+    fireEvent.click(await screen.findByText("fake-shutter"));
+    expect(await screen.findByText(/Attach photo failed: nope/)).toBeTruthy();
+    fireEvent.click(screen.getByText("Dismiss"));
+    await waitFor(() => expect(screen.queryByText(/Attach photo failed/)).toBeNull());
   });
 
   it("Attach photo opens the camera modal and a shot dispatches to attachPhotoToNote", async () => {
@@ -573,9 +636,9 @@ describe("RecentDetailScreen — re-enrich family", () => {
     await screen.findByText(/Hello body text\./);
     openActionsSheet(navigation);
 
-    expect(await screen.findByText("Re-enrich")).toBeTruthy();
+    expect(await screen.findByText("Re-run AI cleanup")).toBeTruthy();
     // Mutually exclusive: the pending-specific row must not also render.
-    expect(screen.queryByText("Finish enrichment")).toBeNull();
+    expect(screen.queryByText("Finish AI cleanup")).toBeNull();
   });
 
   it("re-enriches with the note's CURRENT body and mode, and shows the result", async () => {
@@ -583,7 +646,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
     const { navigation } = renderScreen();
     await screen.findByText(/Hello body text\./);
     openActionsSheet(navigation);
-    fireEvent.click(await screen.findByText("Re-enrich"));
+    fireEvent.click(await screen.findByText("Re-run AI cleanup"));
 
     await waitFor(() =>
       expect(reEnrichNoteInPlace).toHaveBeenCalledWith({
@@ -594,6 +657,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
       }),
     );
     expect(await screen.findByText(/Re-enriched body\./)).toBeTruthy();
+    expect(await screen.findByText("AI cleanup finished.")).toBeTruthy();
   });
 
   it("refreshes the note index and the recents title so other surfaces aren't left stale", async () => {
@@ -604,7 +668,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
     const { navigation } = renderScreen();
     await screen.findByText(/Hello body text\./);
     openActionsSheet(navigation);
-    fireEvent.click(await screen.findByText("Re-enrich"));
+    fireEvent.click(await screen.findByText("Re-run AI cleanup"));
 
     await waitFor(() =>
       expect(upsertNoteInIndex).toHaveBeenCalledWith(
@@ -633,7 +697,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
     const { navigation } = renderScreen();
     await screen.findByText(/Hello body text\./);
     openActionsSheet(navigation);
-    fireEvent.click(await screen.findByText("Re-enrich"));
+    fireEvent.click(await screen.findByText("Re-run AI cleanup"));
 
     await waitFor(() =>
       expect(updateCaptureTitleByFilepath).toHaveBeenCalledWith(
@@ -658,7 +722,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
     const { navigation } = renderScreen();
     await screen.findByText(/Hello body text\./);
     openActionsSheet(navigation);
-    fireEvent.click(await screen.findByText("Re-enrich"));
+    fireEvent.click(await screen.findByText("Re-run AI cleanup"));
 
     await screen.findByText(/nope/);
     expect(upsertNoteInIndex).not.toHaveBeenCalled();
@@ -670,7 +734,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
     const { navigation } = renderScreen();
     await screen.findByText(/Hello body text\./);
     openActionsSheet(navigation);
-    fireEvent.click(await screen.findByText("Finish enrichment"));
+    fireEvent.click(await screen.findByText("Finish AI cleanup"));
 
     await waitFor(() =>
       expect(upsertNoteInIndex).toHaveBeenCalledWith(
@@ -697,7 +761,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
     const { navigation } = renderScreen();
     await screen.findByText(/Hello body text\./);
     openActionsSheet(navigation);
-    fireEvent.click(await screen.findByText("Finish enrichment"));
+    fireEvent.click(await screen.findByText("Finish AI cleanup"));
 
     await waitFor(() =>
       expect(updateCaptureTitleByFilepath).toHaveBeenCalledWith(
@@ -722,7 +786,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
     const { navigation } = renderScreen();
     await screen.findByText(/Hello body text\./);
     openActionsSheet(navigation);
-    fireEvent.click(await screen.findByText("Finish enrichment"));
+    fireEvent.click(await screen.findByText("Finish AI cleanup"));
 
     await screen.findByText(/nope/);
     expect(upsertNoteInIndex).not.toHaveBeenCalled();
@@ -736,7 +800,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
     const { navigation } = renderScreen();
     await screen.findByText(/Photo Note/);
     openActionsSheet(navigation);
-    fireEvent.click(await screen.findByText("Re-enrich"));
+    fireEvent.click(await screen.findByText("Re-run AI cleanup"));
 
     await waitFor(() =>
       expect(upsertNoteInIndex).toHaveBeenCalledWith(
@@ -765,7 +829,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
     const { navigation } = renderScreen();
     await screen.findByText(/Photo Note/);
     openActionsSheet(navigation);
-    fireEvent.click(await screen.findByText("Re-enrich"));
+    fireEvent.click(await screen.findByText("Re-run AI cleanup"));
 
     await screen.findByText(/nope/);
     expect(upsertNoteInIndex).not.toHaveBeenCalled();
@@ -777,8 +841,8 @@ describe("RecentDetailScreen — re-enrich family", () => {
     await screen.findByText(/Hello body text\./);
     openActionsSheet(navigation);
 
-    expect(await screen.findByText("Finish enrichment")).toBeTruthy();
-    expect(screen.queryByText("Re-enrich")).toBeNull();
+    expect(await screen.findByText("Finish AI cleanup")).toBeTruthy();
+    expect(screen.queryByText("Re-run AI cleanup")).toBeNull();
   });
 
   it("does not offer Re-enrich for a journal note — its day file holds many entries", async () => {
@@ -788,7 +852,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
     openActionsSheet(navigation);
 
     expect(await screen.findByText("File info")).toBeTruthy();
-    expect(screen.queryByText("Re-enrich")).toBeNull();
+    expect(screen.queryByText("Re-run AI cleanup")).toBeNull();
   });
 
   describe("a journal day file with entries waiting for enrichment", () => {
@@ -807,8 +871,8 @@ describe("RecentDetailScreen — re-enrich family", () => {
       const { navigation } = renderScreen(JOURNAL_ENTRY);
       await screen.findByText(/Hello body text\./);
       openActionsSheet(navigation);
-      expect(await screen.findByText("Finish enrichment")).toBeTruthy();
-      expect(screen.queryByText("Re-enrich")).toBeNull();
+      expect(await screen.findByText("Finish AI cleanup")).toBeTruthy();
+      expect(screen.queryByText("Re-run AI cleanup")).toBeNull();
     });
 
     it("does not render the marker comments as text", async () => {
@@ -825,7 +889,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
       await screen.findByText(/Hello body text\./);
       openActionsSheet(navigation);
       expect(await screen.findByText("File info")).toBeTruthy();
-      expect(screen.queryByText("Finish enrichment")).toBeNull();
+      expect(screen.queryByText("Finish AI cleanup")).toBeNull();
     });
 
     it("finishes the entries entry by entry (not the whole file) and refreshes the index", async () => {
@@ -833,7 +897,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
       const { navigation } = renderScreen(JOURNAL_ENTRY);
       await screen.findByText(/Hello body text\./);
       openActionsSheet(navigation);
-      fireEvent.click(await screen.findByText("Finish enrichment"));
+      fireEvent.click(await screen.findByText("Finish AI cleanup"));
 
       await waitFor(() =>
         expect(finishAllPendingJournalEntries).toHaveBeenCalledWith(
@@ -862,7 +926,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
       const { navigation } = renderScreen(JOURNAL_ENTRY);
       await screen.findByText(/Hello body text\./);
       openActionsSheet(navigation);
-      fireEvent.click(await screen.findByText("Finish enrichment"));
+      fireEvent.click(await screen.findByText("Finish AI cleanup"));
 
       expect(await screen.findByText(/no connection/)).toBeTruthy();
       await waitFor(() => expect(upsertNoteInIndex).toHaveBeenCalled());
@@ -877,7 +941,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
       const { navigation } = renderScreen(JOURNAL_ENTRY);
       await screen.findByText(/Hello body text\./);
       openActionsSheet(navigation);
-      fireEvent.click(await screen.findByText("Finish enrichment"));
+      fireEvent.click(await screen.findByText("Finish AI cleanup"));
 
       await screen.findByText(/bad api key/);
       expect(upsertNoteInIndex).not.toHaveBeenCalled();
@@ -891,7 +955,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
     openActionsSheet(navigation);
 
     expect(await screen.findByText("File info")).toBeTruthy();
-    expect(screen.queryByText("Re-enrich")).toBeNull();
+    expect(screen.queryByText("Re-run AI cleanup")).toBeNull();
   });
 
   it("does not offer Re-enrich for a saved answer whose entry still says idea (cached row)", async () => {
@@ -910,7 +974,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
     openActionsSheet(navigation);
 
     expect(await screen.findByText("File info")).toBeTruthy();
-    expect(screen.queryByText("Re-enrich")).toBeNull();
+    expect(screen.queryByText("Re-run AI cleanup")).toBeNull();
   });
 
   it("offers Re-enrich on a captured note in Notes/ and re-enriches it as a note", async () => {
@@ -919,7 +983,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
     const { navigation } = renderScreen(note);
     await screen.findByText(/Hello body text\./);
     openActionsSheet(navigation);
-    fireEvent.click(await screen.findByText("Re-enrich"));
+    fireEvent.click(await screen.findByText("Re-run AI cleanup"));
 
     await waitFor(() =>
       expect(reEnrichNoteInPlace).toHaveBeenCalledWith({
@@ -940,7 +1004,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
     });
     await screen.findByText(/Hello body text\./);
     openActionsSheet(navigation);
-    fireEvent.click(await screen.findByText("Finish enrichment"));
+    fireEvent.click(await screen.findByText("Finish AI cleanup"));
 
     await waitFor(() =>
       expect(finishPendingEnrichment).toHaveBeenCalledWith(
@@ -958,7 +1022,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
     const { navigation } = renderScreen();
     await screen.findByText(/Hello body text\./);
     openActionsSheet(navigation);
-    fireEvent.click(await screen.findByText("Re-enrich"));
+    fireEvent.click(await screen.findByText("Re-run AI cleanup"));
 
     expect(await screen.findByText(/model exploded/)).toBeTruthy();
     expect(screen.getByText(/Hello body text\./)).toBeTruthy();
@@ -978,7 +1042,7 @@ describe("RecentDetailScreen — re-enrich family", () => {
     openActionsSheet(navigation);
 
     expect(await screen.findByText("File info")).toBeTruthy();
-    expect(screen.queryByText("Re-enrich")).toBeNull();
+    expect(screen.queryByText("Re-run AI cleanup")).toBeNull();
   });
 });
 
@@ -1033,14 +1097,14 @@ describe("RecentDetailScreen — busy-latch release on rejection (regression)", 
     const { navigation } = renderScreen();
     await screen.findByText(/Photo Note/);
     openActionsSheet(navigation);
-    fireEvent.click(await screen.findByText("Re-enrich"));
+    fireEvent.click(await screen.findByText("Re-run AI cleanup"));
     await waitFor(() => expect(reEnrichNote).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(unhandled).toHaveLength(1));
 
     // The guard must have been released: a retry actually re-invokes it.
     // Without the finally-reset this second click is swallowed by the latch.
     reopenActionsSheet();
-    fireEvent.click(await screen.findByText("Re-enrich"));
+    fireEvent.click(await screen.findByText("Re-run AI cleanup"));
     await waitFor(() => expect(reEnrichNote).toHaveBeenCalledTimes(2));
   });
 
@@ -1049,12 +1113,12 @@ describe("RecentDetailScreen — busy-latch release on rejection (regression)", 
     const { navigation } = renderScreen();
     await screen.findByText(/Hello body text\./);
     openActionsSheet(navigation);
-    fireEvent.click(await screen.findByText("Finish enrichment"));
+    fireEvent.click(await screen.findByText("Finish AI cleanup"));
     await waitFor(() => expect(finishPendingEnrichment).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(unhandled).toHaveLength(1));
 
     reopenActionsSheet();
-    fireEvent.click(await screen.findByText("Finish enrichment"));
+    fireEvent.click(await screen.findByText("Finish AI cleanup"));
     await waitFor(() => expect(finishPendingEnrichment).toHaveBeenCalledTimes(2));
   });
 
@@ -1066,12 +1130,12 @@ describe("RecentDetailScreen — busy-latch release on rejection (regression)", 
     const { navigation } = renderScreen();
     await screen.findByText(/Hello body text\./);
     openActionsSheet(navigation);
-    fireEvent.click(await screen.findByText("Re-enrich"));
+    fireEvent.click(await screen.findByText("Re-run AI cleanup"));
     await waitFor(() => expect(reEnrichNoteInPlace).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(unhandled).toHaveLength(1));
 
     reopenActionsSheet();
-    fireEvent.click(await screen.findByText("Re-enrich"));
+    fireEvent.click(await screen.findByText("Re-run AI cleanup"));
     await waitFor(() => expect(reEnrichNoteInPlace).toHaveBeenCalledTimes(2));
   });
 
@@ -1095,12 +1159,12 @@ describe("RecentDetailScreen — busy-latch release on rejection (regression)", 
     const { navigation } = renderScreen();
     await screen.findByText(/Hello body text\./);
     openActionsSheet(navigation);
-    fireEvent.click(await screen.findByText("Enhance"));
+    fireEvent.click(await screen.findByText("Enhance writing"));
     await waitFor(() => expect(enhanceNoteProse).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(unhandled).toHaveLength(1));
 
     reopenActionsSheet();
-    fireEvent.click(await screen.findByText("Enhance"));
+    fireEvent.click(await screen.findByText("Enhance writing"));
     await waitFor(() => expect(enhanceNoteProse).toHaveBeenCalledTimes(2));
   });
 

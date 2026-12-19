@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  activeIssue,
   activeIssueMessage,
   busyLabel,
   formatDate,
@@ -84,7 +85,7 @@ describe("activeIssueMessage", () => {
       "Transcribe failed: no model",
     );
     expect(activeIssueMessage({ ...NO_ISSUES, reEnrichError: "timeout" })).toBe(
-      "Re-enrich failed: timeout",
+      "AI cleanup failed: timeout",
     );
   });
 
@@ -133,14 +134,14 @@ describe("activeIssueMessage", () => {
         enhanceError: "enhance-reason",
         attachPhotoError: "attach-reason",
       }),
-    ).toBe("Re-enrich failed: enrich-reason");
+    ).toBe("AI cleanup failed: enrich-reason");
     expect(
       activeIssueMessage({
         ...NO_ISSUES,
         enhanceError: "enhance-reason",
         attachPhotoError: "attach-reason",
       }),
-    ).toBe("Enhance failed: enhance-reason");
+    ).toBe("Enhance writing failed: enhance-reason");
   });
 
   it("reports an attach-photo failure when it is the only issue", () => {
@@ -159,7 +160,7 @@ describe("busyLabel", () => {
 
   it("names the running operation", () => {
     expect(busyLabel({ ...NOT_BUSY, reEnriching: true })).toBe(
-      "Re-running vision enrichment…",
+      "Running AI cleanup…",
     );
     expect(busyLabel({ ...NOT_BUSY, transcribing: true })).toBe(
       "Transcribing audio…",
@@ -177,7 +178,7 @@ describe("busyLabel", () => {
       enhancing: true,
       attachingPhoto: true,
     };
-    expect(busyLabel(allBusy)).toBe("Re-running vision enrichment…");
+    expect(busyLabel(allBusy)).toBe("Running AI cleanup…");
     expect(busyLabel({ ...allBusy, reEnriching: false })).toBe("Transcribing audio…");
     expect(
       busyLabel({ ...allBusy, reEnriching: false, transcribing: false }),
@@ -189,7 +190,7 @@ describe("busyLabel", () => {
         transcribing: false,
         exportingKarakeep: false,
       }),
-    ).toBe("Enhancing prose…");
+    ).toBe("Enhancing writing…");
     expect(busyLabel({ ...NOT_BUSY, attachingPhoto: true })).toBe(
       "Attaching photo…",
     );
@@ -291,5 +292,26 @@ describe("karakeepSnackbarMessage", () => {
     expect(karakeepSnackbarMessage(true, "a.zip is a file type")).toBe(
       "Updated in Karakeep. a.zip is a file type.",
     );
+  });
+});
+
+describe("activeIssue", () => {
+  it("names the slot so the banner can wire Retry/Dismiss", () => {
+    expect(activeIssue(NO_ISSUES)).toBeNull();
+    expect(activeIssue({ ...NO_ISSUES, editError: "x" })?.slot).toBe("edit");
+    expect(activeIssue({ ...NO_ISSUES, reEnrichError: "x" })?.slot).toBe("reEnrich");
+  });
+
+  it("reports a failed archive just below a failed save", () => {
+    expect(activeIssue({ ...NO_ISSUES, archiveError: "EACCES" })).toEqual({
+      slot: "archive",
+      message: "Couldn't move to Archive: EACCES",
+    });
+    expect(
+      activeIssue({ ...NO_ISSUES, editError: "e", archiveError: "a", karakeepError: "k" })?.slot,
+    ).toBe("edit");
+    expect(
+      activeIssue({ ...NO_ISSUES, archiveError: "a", karakeepError: "k" })?.slot,
+    ).toBe("archive");
   });
 });

@@ -1,5 +1,6 @@
 import { Button, Dialog, Text } from "react-native-paper";
 
+import { ACTION_COPY } from "../lib/noteActionCopy";
 import type { CarnetTheme } from "../lib/theme";
 
 interface ArchiveNoteDialogProps {
@@ -23,7 +24,7 @@ export function ArchiveNoteDialog({
 }: ArchiveNoteDialogProps) {
   return (
     <Dialog visible={visible} onDismiss={onCancel}>
-      <Dialog.Title>Move to Archive?</Dialog.Title>
+      <Dialog.Title>{ACTION_COPY.archive.dialogTitle}</Dialog.Title>
       <Dialog.Content>
         <Text variant="bodyMedium">
           The note and any paired file will be moved to Archive/. You can recover
@@ -33,7 +34,7 @@ export function ArchiveNoteDialog({
       <Dialog.Actions>
         <Button onPress={onCancel}>Cancel</Button>
         <Button onPress={onConfirm} textColor={theme.colors.error}>
-          Delete
+          {ACTION_COPY.archive.title}
         </Button>
       </Dialog.Actions>
     </Dialog>

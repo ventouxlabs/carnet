@@ -1,6 +1,7 @@
 import { StyleSheet, View } from "react-native";
 import { List, Modal } from "react-native-paper";
 
+import { ACTION_COPY } from "../lib/noteActionCopy";
 import { MIN_TAP_TARGET, type CarnetTheme } from "../lib/theme";
 
 interface NoteActionsSheetProps {
@@ -106,8 +107,8 @@ export function NoteActionsSheet({
     >
       {canEnhance ? (
         <List.Item
-          title="Enhance"
-          description="Rewrite this entry's prose with a stronger model"
+          title={ACTION_COPY.enhance.title}
+          description={ACTION_COPY.enhance.helper}
           left={(p) => <List.Icon {...p} icon="feather" />}
           disabled={actionsBusy || missing}
           onPress={onEnhance}
@@ -116,8 +117,8 @@ export function NoteActionsSheet({
       ) : null}
       {reEnrichRow === "finish" ? (
         <List.Item
-          title="Finish enrichment"
-          description="This note was saved raw and never enriched — add its title and tags now"
+          title={ACTION_COPY.finish.title}
+          description={ACTION_COPY.finish.helper}
           left={(p) => <List.Icon {...p} icon="sync-alert" />}
           disabled={actionsBusy}
           onPress={onFinishEnrichment}
@@ -134,8 +135,8 @@ export function NoteActionsSheet({
       />
       {reEnrichRow === "image" ? (
         <List.Item
-          title="Re-enrich"
-          description="Re-run AI enrichment on the original image"
+          title={ACTION_COPY.reEnrichImage.title}
+          description={ACTION_COPY.reEnrichImage.helper}
           left={(p) => <List.Icon {...p} icon="auto-fix" />}
           disabled={actionsBusy}
           onPress={onReEnrich}
@@ -144,8 +145,8 @@ export function NoteActionsSheet({
       ) : null}
       {reEnrichRow === "text" ? (
         <List.Item
-          title="Re-enrich"
-          description="Re-run AI enrichment on this note's current text"
+          title={ACTION_COPY.reEnrichText.title}
+          description={ACTION_COPY.reEnrichText.helper}
           left={(p) => <List.Icon {...p} icon="auto-fix" />}
           disabled={actionsBusy}
           onPress={onGeneralReEnrich}
@@ -154,8 +155,8 @@ export function NoteActionsSheet({
       ) : null}
       {canTranscribe ? (
         <List.Item
-          title="Transcribe"
-          description="Turn the audio into a text transcript"
+          title={ACTION_COPY.transcribe.title}
+          description={ACTION_COPY.transcribe.helper}
           left={(p) => <List.Icon {...p} icon="text-recognition" />}
           disabled={actionsBusy}
           onPress={onTranscribe}
@@ -181,8 +182,8 @@ export function NoteActionsSheet({
       />
       <View style={[styles.sheetDivider, { backgroundColor: theme.colors.outline }]} />
       <List.Item
-        title="Delete"
-        description="Move the note to Archive/"
+        title={ACTION_COPY.archive.title}
+        description={ACTION_COPY.archive.helper}
         titleStyle={{ color: theme.colors.error }}
         left={(p) => <List.Icon {...p} icon="delete" color={theme.colors.error} />}
         disabled={actionsBusy || missing}
