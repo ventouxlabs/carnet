@@ -46,6 +46,7 @@ export interface KarakeepExportState {
   /** Unreachable-host retry was queued — informational snackbar, not an error. */
   karakeepQueued: boolean;
   dismissKarakeepQueued: () => void;
+  dismissKarakeepError: () => void;
   /** Button entry point: confirms first when the note was already exported. */
   handleSendToKarakeep: () => void;
 }
@@ -150,6 +151,7 @@ export function useKarakeepExport({
 
   const dismissKarakeepDone = useCallback(() => setKarakeepDone(false), []);
   const dismissKarakeepQueued = useCallback(() => setKarakeepQueued(false), []);
+  const dismissKarakeepError = useCallback(() => setKarakeepError(null), []);
 
   return {
     exportingKarakeep,
@@ -160,6 +162,7 @@ export function useKarakeepExport({
     karakeepSkipNote,
     karakeepQueued,
     dismissKarakeepQueued,
+    dismissKarakeepError,
     handleSendToKarakeep,
   };
 }

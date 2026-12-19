@@ -51,6 +51,8 @@ export interface UseNoteEditSessionArgs {
   richEditorOptIn: boolean;
   /** Adopt the newly-written markdown after a successful save. */
   onBodyChange: (next: string) => void;
+  /** Fired once after a save that wrote the note to disk (for a success notice). */
+  onSaved?: () => void;
 }
 
 export interface NoteEditSession {
@@ -107,6 +109,7 @@ export function useNoteEditSession({
   rootOverride,
   richEditorOptIn,
   onBodyChange,
+  onSaved,
 }: UseNoteEditSessionArgs): NoteEditSession {
   const [editMode, setEditMode] = useState(false);
   const richFallback = richEditorOptIn ? richEditorBlocker(body) : null;
@@ -332,9 +335,10 @@ export function useNoteEditSession({
       setEditMode(false);
       setDraft("");
       setSaving(false);
+      onSaved?.();
     }
     savingEditRef.current = false;
-  }, [draft, filepath, onBodyChange, refreshRecentsTitle]);
+  }, [draft, filepath, onBodyChange, onSaved, refreshRecentsTitle]);
 
   // WYSIWYG save: pull the edited body back out of the WebView as markdown, then
   // reattach the stashed frontmatter header byte-exact. Mirrors handleSaveEdit's
@@ -400,9 +404,10 @@ export function useNoteEditSession({
     if (mountedRef.current) {
       setEditMode(false);
       setSaving(false);
+      onSaved?.();
     }
     savingEditRef.current = false;
-  }, [body, editTags, filepath, onBodyChange, profileId, refreshRecentsTitle]);
+  }, [body, editTags, filepath, onBodyChange, onSaved, profileId, refreshRecentsTitle]);
 
   const clearForceSelection = useCallback(() => setForceSelection(null), []);
   const togglePreview = useCallback(() => setPreview((v) => !v), []);

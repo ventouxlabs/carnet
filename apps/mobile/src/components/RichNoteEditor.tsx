@@ -1,10 +1,12 @@
 import { StyleSheet, View } from "react-native";
-import { Banner, Button, IconButton, Portal, Text } from "react-native-paper";
+import { Button, IconButton, Portal, Text } from "react-native-paper";
 
 import { DiscardEditsDialog } from "./DiscardEditsDialog";
+import { NoteIssueBanner } from "./NoteIssueBanner";
 import { TagInput } from "./TagInput";
 import { WysiwygEditor, type WysiwygEditorRef } from "./WysiwygEditor";
-import type { CarnetTheme } from "../lib/theme";
+import { ACTION_COPY, TAGS_AND_DETAILS_LABEL } from "../lib/noteActionCopy";
+import { MIN_TAP_TARGET, type CarnetTheme } from "../lib/theme";
 import type { Root } from "../lib/vaultRoot";
 
 interface RichNoteEditorProps {
@@ -14,6 +16,7 @@ interface RichNoteEditorProps {
   seed: string;
   rootOverride?: Root;
   editError: string | null;
+  onDismissError: () => void;
   saving: boolean;
   tags: string[];
   onTagsChange: (next: string[]) => void;
@@ -40,6 +43,7 @@ export function RichNoteEditor({
   seed,
   rootOverride,
   editError,
+  onDismissError,
   saving,
   tags,
   onTagsChange,
@@ -54,9 +58,11 @@ export function RichNoteEditor({
   return (
     <View style={[styles.richRoot, { backgroundColor: theme.colors.background }]}>
       {editError ? (
-        <Banner visible icon="alert" actions={[]}>
-          {`Save failed: ${editError}`}
-        </Banner>
+        <NoteIssueBanner
+          message={`${ACTION_COPY.save.failed}: ${editError}`}
+          onRetry={onSave}
+          onDismiss={onDismissError}
+        />
       ) : null}
       <View
         style={[styles.richBar, { borderBottomColor: theme.colors.outlineVariant }]}
@@ -66,20 +72,32 @@ export function RichNoteEditor({
           <IconButton
             icon="image-plus"
             size={22}
+            style={styles.tap}
             onPress={onInsertImage}
             disabled={saving}
             accessibilityLabel="Insert image"
           />
-          <Button onPress={onCancel} disabled={saving}>
+          <Button onPress={onCancel} disabled={saving} style={styles.tap}>
             Cancel
           </Button>
-          <Button mode="contained" onPress={onSave} loading={saving} disabled={saving}>
+          <Button
+            mode="contained"
+            onPress={onSave}
+            loading={saving}
+            disabled={saving}
+            style={styles.tap}
+          >
             Save
           </Button>
         </View>
       </View>
       <View style={styles.richTags}>
-        <TagInput tags={tags} onChange={onTagsChange} knownTags={knownTags} />
+        <TagInput
+          tags={tags}
+          onChange={onTagsChange}
+          knownTags={knownTags}
+          label={TAGS_AND_DETAILS_LABEL}
+        />
       </View>
       <View style={styles.richEditor}>
         <WysiwygEditor ref={editorRef} value={seed} rootOverride={rootOverride} />
@@ -109,6 +127,8 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  // IconButton defaults to 40dp and Button to ~40dp; the floor is 48 (DESIGN.md).
+  tap: { minWidth: MIN_TAP_TARGET, minHeight: MIN_TAP_TARGET, justifyContent: "center" },
   richBarActions: { flexDirection: "row", alignItems: "center", gap: 4 },
   richTags: { paddingHorizontal: 16, paddingBottom: 4 },
   richEditor: { flex: 1 },

@@ -43,11 +43,8 @@ interface NoteMarkdownEditCardProps {
   /** Say why a rich-editor user landed here instead. */
   richFallback: RichEditorBlocker | null;
   saving: boolean;
-  saveDisabled: boolean;
   onFormat: (kind: FormatKind) => void;
   onInsertImage: () => void;
-  onCancel: () => void;
-  onSave: () => void;
 }
 
 /**
@@ -66,15 +63,12 @@ export function NoteMarkdownEditCard({
   showPreviewToggle,
   richFallback,
   saving,
-  saveDisabled,
   onFormat,
   onInsertImage,
-  onCancel,
-  onSave,
 }: NoteMarkdownEditCardProps) {
   return (
     <Card style={styles.card}>
-      <Card.Title title="Editing" subtitle="Markdown + frontmatter" />
+      <Card.Title title="Editing" subtitle="Markdown, with tags & details at the top" />
       <Card.Content>
         <>
           {richFallback ? (
@@ -121,8 +115,8 @@ export function NoteMarkdownEditCard({
           ) : null}
         </>
       </Card.Content>
-      <Card.Actions>
-        {showPreviewToggle ? (
+      {showPreviewToggle ? (
+        <Card.Actions>
           <Button
             mode="text"
             icon={preview ? "eye-off" : "eye"}
@@ -130,12 +124,8 @@ export function NoteMarkdownEditCard({
           >
             {preview ? "Hide preview" : "Preview"}
           </Button>
-        ) : null}
-        <Button onPress={onCancel}>Cancel</Button>
-        <Button mode="contained" onPress={onSave} disabled={saveDisabled}>
-          Save
-        </Button>
-      </Card.Actions>
+        </Card.Actions>
+      ) : null}
     </Card>
   );
 }

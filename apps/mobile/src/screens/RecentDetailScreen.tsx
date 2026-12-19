@@ -17,7 +17,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Linking, ScrollView, StyleSheet, View } from "react-native";
 import {
   ActivityIndicator,
-  Banner,
   FAB,
   IconButton,
   Portal,
@@ -39,6 +38,8 @@ import {
 import { ArchiveNoteDialog } from "../components/ArchiveNoteDialog";
 import { DiscardEditsDialog } from "../components/DiscardEditsDialog";
 import { makeImageRule } from "../components/markdownImageRule";
+import { NoteEditActionBar } from "../components/NoteEditActionBar";
+import { NoteIssueBanner } from "../components/NoteIssueBanner";
 import { NoteActionsSheet } from "../components/NoteActionsSheet";
 import { PhotoAttachModal } from "../components/PhotoAttachModal";
 import {
@@ -63,7 +64,7 @@ import {
 } from "../lib/noteAttachments";
 import { computeRelatedNotes } from "../lib/noteRelated";
 import {
-  activeIssueMessage,
+  activeIssue,
   busyLabel,
   formatDate,
   formatMode,
@@ -85,7 +86,9 @@ import { enhanceNoteProse } from "../lib/enhanceProse";
 import { attachPhotoToNote } from "../lib/attachPhotoToNote";
 import { FALLBACK_PROVIDER_FIELD } from "../lib/dispatcher";
 import { isSynthesisNote } from "../lib/frontmatter";
-import { useCarnetTheme } from "../lib/theme";
+import { ACTION_COPY } from "../lib/noteActionCopy";
+import { issueHandlers } from "../lib/noteIssueHandlers";
+import { MIN_TAP_TARGET, useCarnetTheme } from "../lib/theme";
 import { useKarakeepExport } from "../lib/useKarakeepExport";
 import { useNoteAudioPlayer } from "../lib/useNoteAudioPlayer";
 import { useNoteEditSession } from "../lib/useNoteEditSession";
@@ -135,6 +138,11 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
   const [attachingPhoto, setAttachingPhoto] = useState(false);
   const [attachPhotoError, setAttachPhotoError] = useState<string | null>(null);
   const [photoAttached, setPhotoAttached] = useState(false);
+  // Generic success snackbar (saved, AI cleanup finished, transcript added).
+  const [notice, setNotice] = useState<string | null>(null);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+  // Which re-run-AI-cleanup variant ran last, so the banner's Retry repeats it.
+  const lastReEnrichRef = useRef<() => void>(() => undefined);
   const { karakeepConfigured, richEditorOptIn } = useNoteDetailSettings();
   // Guard against fast double-taps on Delete — the in-flight archive can
   // race with a second handler call and produce a confusing UI state.
@@ -166,6 +174,7 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
     };
   }, []);
 
+  const onNoteSaved = useCallback(() => setNotice(ACTION_COPY.save.success), []);
   const edit = useNoteEditSession({
     body,
     filepath: entry.filepath,
@@ -175,6 +184,7 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
     rootOverride: noteRoot,
     richEditorOptIn,
     onBodyChange: setBody,
+    onSaved: onNoteSaved,
   });
   const karakeep = useKarakeepExport({
     body,
@@ -195,6 +205,7 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
         : () => (
             <IconButton
               icon="dots-vertical"
+              style={styles.headerMore}
               onPress={() => setActionsOpen(true)}
               accessibilityLabel="More actions"
             />
@@ -245,13 +256,17 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
     if (deletingRef.current) return;
     deletingRef.current = true;
     setConfirmVisible(false);
+    setArchiveError(null);
     try {
       await moveToArchive(entry.filepath, resolveContextRoot(vaultContext));
     } catch (e: unknown) {
-      // Best-effort archive: even on failure, drop the entry from history
-      // so the user isn't stuck staring at a ghost row.
+      // The note is still in the vault: stay on the screen, say so, and let the
+      // user retry. (Silently closing used to leave them believing it was gone.)
       const msg = e instanceof Error ? e.message : String(e);
       console.warn("[RecentDetail] archive failed:", msg);
+      deletingRef.current = false;
+      if (mountedRef.current) setArchiveError(msg);
+      return;
     }
     try {
       // Remove by id (recents-opened) AND by filepath (tag-browser-opened notes
@@ -330,6 +345,7 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
       if (outcome.kind === "updated") {
         setBody(outcome.nextBody);
         refreshNoteSurfaces(outcome.nextBody);
+        setNotice(ACTION_COPY.reEnrich.success);
       } else setReEnrichError(outcome.reason);
     } finally {
       // Explicit release (#114 pattern, see handleDelete): reEnrichNote catches
@@ -368,7 +384,7 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
         // Some entries landed, a later one did not: keep the work, say why.
         if ("reason" in outcome && typeof outcome.reason === "string") {
           setReEnrichError(outcome.reason);
-        }
+        } else setNotice(ACTION_COPY.finish.success);
       } else setReEnrichError(outcome.reason);
     } finally {
       // Explicit release (#114 pattern, see handleDelete) — see handleReEnrich.
@@ -396,6 +412,7 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
       if (outcome.kind === "updated") {
         setBody(outcome.markdown);
         refreshNoteSurfaces(outcome.markdown);
+        setNotice(ACTION_COPY.reEnrich.success);
       } else setReEnrichError(outcome.reason);
     } finally {
       // Explicit release (#114 pattern, see handleDelete) — see handleReEnrich.
@@ -411,8 +428,10 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
     setTranscribing(true);
     try {
       const outcome = await transcribeNote({ body, filepath: entry.filepath, rootOverride: noteRoot });
-      if (outcome.kind === "updated") setBody(outcome.nextBody);
-      else setTranscribeError(outcome.reason);
+      if (outcome.kind === "updated") {
+        setBody(outcome.nextBody);
+        setNotice(ACTION_COPY.transcribe.success);
+      } else setTranscribeError(outcome.reason);
     } finally {
       // Explicit release (#114 pattern, see handleDelete) — see handleReEnrich.
       transcribingRef.current = false;
@@ -645,18 +664,47 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
     enhancing,
     attachingPhoto,
   };
-  const activeIssue = activeIssueMessage({
+  const issue = activeIssue({
     editError: edit.editError,
+    archiveError,
     karakeepError: karakeep.karakeepError,
     transcribeError,
     reEnrichError,
     enhanceError,
     attachPhotoError,
   });
+  const savingFromBar = edit.editMode && !edit.richEditing;
+  const bannerIssue = issue && !(savingFromBar && issue.slot === "edit") ? issue : null;
+  const saveFromBar = () =>
+    void (edit.richEditing ? edit.handleSaveWysiwyg() : edit.handleSaveEdit());
+  const banner = bannerIssue
+    ? issueHandlers(bannerIssue.slot, {
+        retrySave: edit.editMode ? saveFromBar : undefined,
+        retryArchive: () => void handleDelete(),
+        retryKarakeep: karakeep.handleSendToKarakeep,
+        retryTranscribe: () => void handleTranscribe(),
+        retryReEnrich: () => lastReEnrichRef.current(),
+        retryEnhance: () => void handleEnhance(),
+        retryAttachPhoto: () => setAttachOpen(true),
+        clear: {
+          edit: () => edit.setEditError(null),
+          archive: () => setArchiveError(null),
+          karakeep: karakeep.dismissKarakeepError,
+          transcribe: () => setTranscribeError(null),
+          reEnrich: () => setReEnrichError(null),
+          enhance: () => setEnhanceError(null),
+          attachPhoto: () => setAttachPhotoError(null),
+        },
+      })
+    : null;
   const inlineBusyLabel = busyLabel(busy);
   const actionsBusy = isActionsBusy(busy);
   // Every secondary action dismisses the sheet first, then dispatches — the
   // sheet is a menu, not a surface any of these report progress back into.
+  const runReEnrich = (run: () => Promise<void>) => {
+    lastReEnrichRef.current = () => void run();
+    void run();
+  };
   const fromSheet = (action: () => void) => () => {
     setActionsOpen(false);
     action();
@@ -672,6 +720,7 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
           seed={edit.wysiwygSeed}
           rootOverride={noteRoot}
         editError={edit.editError}
+        onDismissError={() => edit.setEditError(null)}
         saving={edit.saving}
         tags={edit.editTags}
         onTagsChange={edit.setEditTags}
@@ -688,6 +737,16 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
 
   return (
     <>
+      {!missing && edit.editMode ? (
+        <NoteEditActionBar
+          theme={theme}
+          saving={edit.saving}
+          saveDisabled={!edit.isDirty}
+          error={edit.editError}
+          onCancel={edit.cancelEdit}
+          onSave={saveFromBar}
+        />
+      ) : null}
       <ScrollView contentContainerStyle={styles.content}>
         {missing ? (
           <NoteMissingState
@@ -696,10 +755,12 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
           />
         ) : null}
 
-        {!missing && activeIssue ? (
-          <Banner visible icon="alert" actions={[]}>
-            {activeIssue}
-          </Banner>
+        {!missing && bannerIssue && banner ? (
+          <NoteIssueBanner
+            message={bannerIssue.message}
+            onRetry={banner.onRetry}
+            onDismiss={banner.onDismiss}
+          />
         ) : null}
 
         {!missing && inlineBusyLabel ? (
@@ -742,15 +803,8 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
             showPreviewToggle={!edit.richEditing}
             richFallback={edit.richFallback}
             saving={edit.saving}
-            saveDisabled={!edit.isDirty}
             onFormat={edit.applyFmt}
             onInsertImage={() => void edit.insertImage()}
-            onCancel={edit.cancelEdit}
-            onSave={() =>
-              void (edit.richEditing
-                ? edit.handleSaveWysiwyg()
-                : edit.handleSaveEdit())
-            }
           />
         ) : !missing ? (
           <>
@@ -831,6 +885,8 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
         onDismissPhotoAttached={() => setPhotoAttached(false)}
         enhancedWith={enhancedWith}
         onDismissEnhancedWith={() => setEnhancedWith(null)}
+        notice={notice}
+        onDismissNotice={() => setNotice(null)}
       />
 
       <Portal>
@@ -843,14 +899,14 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
             !missing &&
             (isPendingEnrich(body) || (entry.mode === "journal" && hasPendingEntries(body)))
           }
-          onFinishEnrichment={fromSheet(() => void handleFinishEnrichment())}
+          onFinishEnrichment={fromSheet(() => runReEnrich(handleFinishEnrichment))}
           canReEnrichGeneral={
             !missing &&
             isReEnrichableMode(entry.mode) &&
             // Was a folder test (`!== "Notes"`); Notes/ now holds captured notes too.
             !isSynthesisNote(body)
           }
-          onGeneralReEnrich={fromSheet(() => void handleGeneralReEnrich())}
+          onGeneralReEnrich={fromSheet(() => runReEnrich(handleGeneralReEnrich))}
           canTranscribe={canTranscribe}
           canEnhance={canEnhance}
           karakeepConfigured={karakeepConfigured}
@@ -858,7 +914,7 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
           missing={missing}
           onEnhance={fromSheet(() => void handleEnhance())}
           onAttachPhoto={fromSheet(() => setAttachOpen(true))}
-          onReEnrich={fromSheet(() => void handleReEnrich())}
+          onReEnrich={fromSheet(() => runReEnrich(handleReEnrich))}
           onTranscribe={fromSheet(() => void handleTranscribe())}
           onSendToKarakeep={fromSheet(() => karakeep.handleSendToKarakeep())}
           onFileInfo={fromSheet(() => setFileInfoOpen(true))}
@@ -902,6 +958,7 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 12, paddingBottom: 96 },
   bodyWrap: { paddingTop: 4 },
+  headerMore: { width: MIN_TAP_TARGET, height: MIN_TAP_TARGET },
   fab: { position: "absolute", right: 16, bottom: 24 },
   dim: { opacity: 0.6 },
   inlineLoading: {
