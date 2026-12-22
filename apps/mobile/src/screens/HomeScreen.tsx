@@ -55,6 +55,7 @@ import { CaptureFab, type CaptureTarget } from "../components/CaptureFab";
 import { NoteCard } from "../components/NoteCard";
 import { SyncStatusDot } from "../components/SyncStatusDot";
 import { refreshActiveVault } from "../lib/vaultRefreshService";
+import { useQueueChanges, useVaultIndexUpdates } from "../lib/useVaultDataChanges";
 import { resolveContextRoot } from "../lib/vaultRoot";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Home">;
@@ -141,6 +142,30 @@ export default function HomeScreen({ navigation }: Props) {
     setNoteMeta(map);
   }, []);
 
+  // Queue state is not per vault, so the newest read wins, whoever asked for it.
+  const syncTicketRef = useRef(0);
+  const reloadSyncStatus = useCallback(async () => {
+    const ticket = ++syncTicketRef.current;
+    try {
+      const status = await getSyncStatus();
+      if (syncTicketRef.current === ticket) setSyncStatus(status);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      console.warn("[Home] sync status read failed:", msg);
+    }
+  }, []);
+
+  // Home is usually already open when a foreground refresh or a queue drain
+  // finishes: take the cards' metadata and the waiting count from storage again.
+  // Recents, selection and scroll position are left alone.
+  useVaultIndexUpdates(recentVaultContextRef, applyNoteIndex);
+  useQueueChanges(
+    useCallback(() => {
+      void reloadSyncStatus();
+      if (syncDialogVisible) listQueueRows().then(setSyncRows).catch(() => undefined);
+    }, [reloadSyncStatus, syncDialogVisible]),
+  );
+
   const refresh = useCallback(async () => {
     const generation = ++refreshGenerationRef.current;
     const isCurrent = () => refreshGenerationRef.current === generation;
@@ -196,13 +221,7 @@ export default function HomeScreen({ navigation }: Props) {
       .finally(() => {
         if (isCurrent()) rebuildingIndexRef.current = false;
       });
-    try {
-      const status = await getSyncStatus();
-      if (isCurrent()) setSyncStatus(status);
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      console.warn("[Home] sync status read failed:", msg);
-    }
+    await reloadSyncStatus();
     try {
       const pending = await getPendingExportCount();
       if (isCurrent()) setKarakeepPending(pending);
@@ -217,7 +236,7 @@ export default function HomeScreen({ navigation }: Props) {
       const msg = e instanceof Error ? e.message : String(e);
       console.warn("[Home] sync-conflict scan failed:", msg);
     }
-  }, [applyNoteIndex]);
+  }, [applyNoteIndex, reloadSyncStatus]);
 
   // Review dialog: pair each conflict copy to its canonical note on open (the
   // extra listNoteFiles enumeration is deferred to here — the banner itself
@@ -452,12 +471,12 @@ export default function HomeScreen({ navigation }: Props) {
       setRetrying(false);
       try {
         setSyncRows(await listQueueRows());
-        setSyncStatus(await getSyncStatus());
       } catch {
         // The dialog keeps its previous contents on a re-read failure.
       }
+      await reloadSyncStatus();
     }
-  }, []);
+  }, [reloadSyncStatus]);
 
   const onCapture = useCallback(
     (target: CaptureTarget) => {

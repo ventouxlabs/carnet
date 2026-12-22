@@ -58,6 +58,7 @@ import {
 } from "../lib/captureLeaveGuard";
 import { clearDraft, loadDraft, saveDraft } from "../lib/captureDraft";
 import { enqueue, drainQueue, getQueueDepth, type QueuePayload } from "../lib/queue";
+import { useQueueChanges } from "../lib/useVaultDataChanges";
 import { getTagIndex, upsertNoteInIndex } from "../lib/vault";
 import {
   buildPreviewSubtitle,
@@ -279,6 +280,12 @@ export default function CaptureScreen({ route, navigation }: Props) {
     // Drain any queued captures on screen open
     void drainQueue().then(() => getQueueDepth().then(setQueueDepth));
   }, []);
+  // ...and follow drains started elsewhere (foreground, the open-app retry).
+  useQueueChanges(
+    useCallback(() => {
+      getQueueDepth().then(setQueueDepth).catch(() => undefined);
+    }, []),
+  );
 
   useEffect(() => {
     let active = true;

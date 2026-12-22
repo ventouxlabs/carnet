@@ -204,6 +204,8 @@ import {
   listQueueRows,
 } from "./queue";
 import { getSettings } from "./settings";
+import { HttpError } from "./httpClient";
+import { subscribeVaultDataChanges } from "./vaultDataChanges";
 
 /** Current persisted queue rows (parsed from the AsyncStorage mock). */
 function rows(): Row[] {
@@ -370,6 +372,75 @@ describe("drainQueue", () => {
     const row = rows()[0];
     expect(row.attempts).toBe(1);
     expect(row.last_error).toBe("network error");
+  });
+
+  describe("background retry pass", () => {
+    const two = () => seed([
+      { id: "a", mode: "idea", payload_json: JSON.stringify({ mode: "idea", text: "one" }), created_at: 100, attempts: 0, last_error: null },
+      { id: "b", mode: "idea", payload_json: JSON.stringify({ mode: "idea", text: "two" }), created_at: 200, attempts: 0, last_error: null },
+    ]);
+
+    it("stops at the first network failure and burns no attempts, however often it runs", async () => {
+      const { enrichIdea } = await import("./llmClient");
+      vi.mocked(enrichIdea).mockClear();
+      vi.mocked(enrichIdea).mockRejectedValue(new HttpError("no connection", 0));
+      two();
+      for (let i = 0; i < 12; i += 1) await drainQueue({ background: true });
+      expect(vi.mocked(enrichIdea)).toHaveBeenCalledTimes(12);
+      expect(rows().map((r) => r.attempts)).toEqual([0, 0]);
+    });
+
+    it("a 5xx burns no attempt and does not block the row behind it", async () => {
+      const { enrichIdea } = await import("./llmClient");
+      vi.mocked(enrichIdea)
+        .mockReset()
+        .mockRejectedValueOnce(new HttpError("bad gateway", 502))
+        .mockResolvedValue({ markdown: "# Two\n", model: "t" });
+      two();
+      await drainQueue({ background: true });
+      expect(rows().map((r) => [r.id, r.attempts])).toEqual([["a", 0]]);
+    });
+
+    it("a failure that is not an outage still counts", async () => {
+      const { enrichIdea } = await import("./llmClient");
+      vi.mocked(enrichIdea).mockReset().mockRejectedValue(new Error("write failed"));
+      two();
+      await drainQueue({ background: true });
+      expect(rows().map((r) => r.attempts)).toEqual([1, 1]);
+    });
+  });
+
+  describe("telling open screens", () => {
+    it("announces an enqueue, and a pass once with the vaults it wrote to", async () => {
+      const { enrichIdea } = await import("./llmClient");
+      vi.mocked(enrichIdea).mockReset().mockResolvedValue({ markdown: "# T\n", model: "t" });
+      seed([]);
+      const seen = vi.fn();
+      const off = subscribeVaultDataChanges(seen);
+      const vaultContext = { profileId: "work", rootUri: "file:///work" };
+      await enqueue({ mode: "idea", text: "one", vaultContext });
+      expect(seen.mock.calls).toEqual([[{ vaults: [], queue: true }]]);
+      await enqueue({ mode: "idea", text: "two", vaultContext });
+      seen.mockClear();
+      await drainQueue();
+      expect(seen.mock.calls).toEqual([[{ vaults: [vaultContext, vaultContext], queue: true }]]);
+      // Nothing left to do, nothing to say — a listener cannot cause a loop.
+      await drainQueue();
+      expect(seen).toHaveBeenCalledTimes(1);
+      off();
+    });
+
+    it("stays quiet when a pass changed nothing", async () => {
+      const { enrichIdea } = await import("./llmClient");
+      vi.mocked(enrichIdea).mockReset().mockRejectedValue(new HttpError("no connection", 0));
+      seed([]);
+      await enqueue({ mode: "idea", text: "one" });
+      const seen = vi.fn();
+      const off = subscribeVaultDataChanges(seen);
+      await drainQueue({ background: true });
+      expect(seen).not.toHaveBeenCalled();
+      off();
+    });
   });
 
   it("leaves rows untouched (no attempts burned) when OmniRoute is not configured", async () => {

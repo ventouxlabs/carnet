@@ -21,6 +21,7 @@ import {
   type TagIndexEntry,
 } from "../lib/vault";
 import { refreshActiveVault } from "../lib/vaultRefreshService";
+import { useVaultIndexUpdates } from "../lib/useVaultDataChanges";
 import { getSettings } from "../lib/settings";
 import { captureVaultContext, type VaultContext } from "../lib/vaultContext";
 import { DEFAULT_VAULT_PROFILE_ID } from "../lib/vaultProfiles";
@@ -64,6 +65,12 @@ export default function TagBrowserScreen({ navigation }: Props) {
         active = false;
       };
     }, [apply]),
+  );
+
+  // A foreground refresh or a queue drain that finishes while this screen is open.
+  useVaultIndexUpdates(
+    vaultContextRef,
+    useCallback((index) => void apply(deriveTagIndex(index)), [apply]),
   );
 
   const onRefresh = useCallback(async () => {

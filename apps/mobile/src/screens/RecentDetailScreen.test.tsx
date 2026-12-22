@@ -6,7 +6,7 @@
 // re-exports them), so the stamp row and body rendering exercise real
 // parsing; file I/O and the WYSIWYG/audio/karakeep stacks are mocked.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PaperProvider } from "react-native-paper";
 
 import { carnetLight } from "../lib/theme";
@@ -205,6 +205,8 @@ import { reEnrichNote, transcribeNote } from "../lib/noteReprocess";
 import { enhanceNoteProse } from "../lib/enhanceProse";
 import { finishAllPendingJournalEntries } from "../lib/journalRawEntry";
 import { pendingBlock } from "../lib/journalPending";
+
+import { publishVaultDataChange } from "../lib/vaultDataChanges";
 
 type ScreenProps = Parameters<typeof RecentDetailScreen>[0];
 
@@ -622,6 +624,55 @@ const CAPTURED_NOTE_MD =
   "---\ncreated: 2026-09-27\ntags: [note, errands]\n---\n# Weekend errands\n\nHello body text.\n\n- [ ] call the dentist\n";
 const PENDING_NOTE_MD =
   "---\ncreated: 2026-09-27T10:00:00.000Z\nstatus: pending-enrich\nrev: abc\n---\nHello body text.\n- [ ] call the dentist\n";
+
+describe("RecentDetailScreen — the open note changes underneath", () => {
+  const VAULT = { profileId: "default", rootUri: "file:///vault" };
+  const announce = (rootUri = VAULT.rootUri) => act(async () => {
+    publishVaultDataChange({ vaults: [{ ...VAULT, rootUri }], queue: true });
+  });
+  beforeEach(() => { vi.mocked(readNote).mockResolvedValue("# Kite\n\nraw words\n"); });
+
+  it("shows the enriched note after a drain, and ignores another vault's", async () => {
+    renderScreen();
+    await screen.findByText(/raw words/);
+    vi.mocked(readNote).mockResolvedValue("# Kite\n\nenriched words\n");
+    await announce("file:///elsewhere");
+    expect(screen.queryByText(/enriched words/)).toBeNull();
+    await announce();
+    expect(await screen.findByText(/enriched words/)).toBeTruthy();
+  });
+
+  it("leaves an unsaved draft alone, and catches up once editing ends", async () => {
+    // Markdown editor for this mount: the rich one lives in a WebView.
+    vi.mocked(getSettings).mockResolvedValueOnce({ richEditorOptIn: false, karakeepUrl: "" } as never);
+    renderScreen();
+    await screen.findByText(/raw words/);
+    fireEvent.click(screen.getByLabelText("Edit note"));
+    const input = await screen.findByDisplayValue(/raw words/);
+    fireEvent.change(input, { target: { value: "my unsaved words" } });
+    vi.mocked(readNote).mockResolvedValue("# Kite\n\nenriched words\n");
+    await announce();
+    expect(screen.getByDisplayValue("my unsaved words")).toBeTruthy();
+    expect(screen.queryByText(/enriched words/)).toBeNull();
+
+    fireEvent.click(screen.getByText("Cancel"));
+    fireEvent.click(await screen.findByText("Discard"));
+    expect(await screen.findByText(/enriched words/)).toBeTruthy();
+  });
+
+  it("does not swap the note under an open editor: an untouched edit still closes without a prompt", async () => {
+    vi.mocked(getSettings).mockResolvedValueOnce({ richEditorOptIn: false, karakeepUrl: "" } as never);
+    renderScreen();
+    await screen.findByText(/raw words/);
+    fireEvent.click(screen.getByLabelText("Edit note"));
+    await screen.findByDisplayValue(/raw words/);
+    vi.mocked(readNote).mockResolvedValue("# Kite\n\nenriched words\n");
+    await announce();
+    fireEvent.click(screen.getByText("Cancel"));
+    expect(screen.queryByText("Discard")).toBeNull();
+    expect(await screen.findByText(/enriched words/)).toBeTruthy();
+  });
+});
 
 describe("RecentDetailScreen — re-enrich family", () => {
   // clearAllMocks clears calls, not implementations — restate the default note
