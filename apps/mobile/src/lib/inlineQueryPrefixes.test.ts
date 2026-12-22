@@ -99,6 +99,29 @@ describe('custom prefixes starting with ">"', () => {
     ["indented code block", "para\n\n    >x", "para\n\n    inert: >x"],
     ["indented block after a quoted fence ends", "> ```\n\n    >x", "> ```\n\n    inert: >x"],
     ["indented code block in a quote", "> para\n>\n>     >x", "> para\n>\n>     inert: >x"],
+    // A query shaped like a more deeply quoted closer is the block's content.
+    [
+      "closer-shaped query in a list item's fence",
+      "- step\n\n  ~~~\n  > ~~~\n  alert(1)\n  ~~~",
+      "- step\n\n  ~~~\n  inert: > ~~~\n  alert(1)\n  ~~~",
+    ],
+    [
+      "closer-shaped query on a list marker's fence",
+      "- ~~~\n  > ~~~\n  alert(1)\n  ~~~",
+      "- ~~~\n  inert: > ~~~\n  alert(1)\n  ~~~",
+    ],
+    ["closer-shaped query in an indented fence", " ~~~\n> ~~~\nalert(1)\n~~~", " ~~~\ninert: > ~~~\nalert(1)\n~~~"],
+    ["closer-shaped backtick query", " ```\n> ```\nalert(1)\n```", " ```\ninert: > ```\nalert(1)\n```"],
+    [
+      "closer-shaped query in a quoted fence",
+      "> ~~~\n> > ~~~\n> alert(1)\n> ~~~",
+      "> ~~~\n> inert: > ~~~\n> alert(1)\n> ~~~",
+    ],
+    [
+      "closer-shaped query after a blank line",
+      " ~~~\n\n> ~~~\nalert(1)\n~~~",
+      " ~~~\n\ninert: > ~~~\nalert(1)\n~~~",
+    ],
   ];
   for (const [name, input, expected] of cases) {
     it(`makes the query inert: ${name}`, () => {
@@ -109,6 +132,12 @@ describe('custom prefixes starting with ">"', () => {
       }
     });
   }
+
+  it("still closes a quoted fence on its own closer", () => {
+    for (const md of [" > ~~~\n > a\n > ~~~\n\n> prose", "- ~~~\n  a\n  ~~~\n\n> prose"]) {
+      expect(sanitizeMarkdown(md, GT)).toBe(md);
+    }
+  });
 
   it("does not read a quoted block's own markers as a query", () => {
     const lines = ["> ```", "> foo", "> ```", "", "> quoted prose"];
