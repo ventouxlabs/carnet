@@ -133,6 +133,35 @@ describe('custom prefixes starting with ">"', () => {
     });
   }
 
+  // The ">" readings must only ADD blocks: a fence can also end with its list
+  // item or quote, and then the next marker line opens a new block.
+  const containerEnds: Array<[string, string, string]> = [
+    ["indented block after an item's fence", "- ~~~\ntext\n> ~~~\n    = y", "- ~~~\ntext\n> ~~~\n    inert: = y"],
+    ["indented block after a blank line", "- ~~~\n> ~~~\n\n    = y", "- ~~~\ninert: > ~~~\n\n    inert: = y"],
+    ["next item's fence", "- ~~~\n> ~~~\n- ~~~\n  = y", "- ~~~\ninert: > ~~~\n- ~~~\n  inert: = y"],
+    ["quoted fence after an item's", "- ~~~\n> ~~~\n> ~~~\n> = y", "- ~~~\ninert: > ~~~\n> ~~~\n> inert: = y"],
+    ["quoted code after a broken quote", "- ~~~\n> = y\n>     = y", "- ~~~\ninert: > = y\n>     inert: = y"],
+    ["quote that interrupts a paragraph", "- ~~~\n> = y\n= y\n>     = y", "- ~~~\ninert: > = y\n= y\n>     inert: = y"],
+    ["quoted fence reopened after its quote", "> ~~~\n    > y\n> ~~~\n> = y", "> ~~~\n    inert: > y\n> ~~~\n> inert: = y"],
+    ["fence that a column-0 marker closes", " ~~~\n~~~\n> = y\n>     = y", " ~~~\n~~~\ninert: > = y\n>     inert: = y"],
+    ["fence opened where a quoted one ends", "> ~~~\n  ~~~\n> ~~~", "> ~~~\n  ~~~\ninert: > ~~~"],
+    ["indented block where a quote ends", "> ~~~\n> = y\n    = y", "> ~~~\n> inert: = y\n    inert: = y"],
+  ];
+  for (const [name, input, expected] of containerEnds) {
+    it(`makes every query inert when a container ends: ${name}`, () => {
+      for (const run of [sanitizeMarkdown, sanitizeReplyBody]) {
+        const out = run(input, GT);
+        expect(out).toBe(expected);
+        expect(run(out, GT)).toBe(out);
+      }
+    });
+  }
+
+  it("does not mark a later line of a sure fence", () => {
+    const md = "```\nfoo\n    = b\n>     = c\n```";
+    expect(sanitizeMarkdown(md, GT)).toBe(md);
+  });
+
   it("still closes a quoted fence on its own closer", () => {
     for (const md of [" > ~~~\n > a\n > ~~~\n\n> prose", "- ~~~\n  a\n  ~~~\n\n> prose"]) {
       expect(sanitizeMarkdown(md, GT)).toBe(md);
@@ -166,6 +195,7 @@ describe('custom prefixes starting with ">"', () => {
     const md = `${">".repeat(12_500)} \`\`\`\n${">\n".repeat(5_000)}${">".repeat(12_500)}>x`;
     const started = Date.now();
     sanitizeMarkdown(md, GT);
+    sanitizeMarkdown(`- ~~~\n${"> ~~~\n".repeat(3_000)}`, GT);
     expect(Date.now() - started).toBeLessThan(2000);
   });
 });

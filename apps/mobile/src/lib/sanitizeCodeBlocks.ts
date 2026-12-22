@@ -41,13 +41,19 @@ function isQueryLine(line: string, prefixes: readonly string[]): boolean {
 const CONTAINER_PREFIX = /^(?:\s|>)*/;
 
 interface OpenFence extends Fence {
-  /** Quote depth of the opener (only the container reading needs it). */
+  /** Quote depth of the opener (only the quote-aware readings need it). */
   depth?: number;
+  /** Characters between the opener's quote markers and its fence marker. */
+  indent?: number;
+  /** A list marker sits in that indent, so the fence is surely in a list item. */
+  listed?: boolean;
 }
 
 interface BlockReading {
   open: (line: string) => OpenFence | null;
   close: (line: string, fence: OpenFence) => boolean;
+  /** The block's container ends before `line`, which is then read afresh. */
+  ends?: (line: string, fence: OpenFence) => boolean;
 }
 
 /** A fence behind any prefix is closed by a bare marker behind any prefix. */
@@ -82,19 +88,49 @@ function isQuotedQuery(line: string, depth: number, quoteLed: readonly string[])
   return quoteLed.some((p) => line.startsWith(p, at));
 }
 
-/** The parses to union. With a quote-led prefix configured, the container
- * reading never closes a fence on a line that is a query at the opener's depth. */
-function blockReadings(quoteLed: readonly string[]): readonly BlockReading[] {
+const READINGS: readonly BlockReading[] = [
+  { open: certainOpener, close: (line, fence) => closesFence(line, fence, false) },
+  { open: certainOpener, close: (line, fence) => closesFence(line, fence, true) },
+  { open: (line) => containerFence(line)?.fence ?? null, close: containerCloses },
+];
+
+/** A fence behind any prefix, with its place in its containers. */
+function quoteAwareOpener(line: string): OpenFence | null {
+  const fence = containerFence(line)?.fence;
+  if (!fence) return null;
+  const depth = quoteDepth(line, fence);
+  const lead = line.slice(0, line.indexOf(fence.char));
+  const own = lead.slice(lead.lastIndexOf(">") + 1);
+  return { ...fence, depth, indent: own.length, listed: own.trim() !== "" };
+}
+
+/** Did the opener's quote or list item end before `line`? A plain indent may
+ * or may not be a list item's, so `indentIsList` picks the parse. */
+function containerEnds(line: string, fence: OpenFence, indentIsList: boolean): boolean {
+  const { depth = 0, indent = 0, listed = false } = fence;
+  const at = afterQuotes(line, depth);
+  const markers = line.slice(0, at);
+  if (markers.split(">").length - 1 < depth) return true;
+  if (at === line.length || !(listed || indentIsList)) return false;
+  return at - markers.lastIndexOf(">") - 1 < indent;
+}
+
+/**
+ * More parses for vaults with a quote-led prefix, used in ADDITION to READINGS
+ * (never instead: each misreads some documents another gets right). The first
+ * never closes a fence on a query at the opener's depth. The others close only
+ * at the opener's depth, and also end a block with its quote or list item.
+ */
+function quoteLedReadings(quoteLed: readonly string[]): readonly BlockReading[] {
+  const closesAtDepth = (line: string, fence: OpenFence): boolean =>
+    closesFence(line.slice(afterQuotes(line, fence.depth ?? 0)), fence, true);
   return [
-    { open: certainOpener, close: (line, fence) => closesFence(line, fence, false) },
-    { open: certainOpener, close: (line, fence) => closesFence(line, fence, true) },
     {
-      open: (line) => {
-        const fence = containerFence(line)?.fence;
-        return fence ? { ...fence, depth: quoteDepth(line, fence) } : null;
-      },
+      open: quoteAwareOpener,
       close: (line, fence) => containerCloses(line, fence) && !isQuotedQuery(line, fence.depth ?? 0, quoteLed),
     },
+    { open: quoteAwareOpener, close: closesAtDepth, ends: (line, fence) => containerEnds(line, fence, false) },
+    { open: quoteAwareOpener, close: closesAtDepth, ends: (line, fence) => containerEnds(line, fence, true) },
   ];
 }
 
@@ -102,8 +138,12 @@ function blockReadings(quoteLed: readonly string[]): readonly BlockReading[] {
 function fenceSpans(lines: readonly string[], reading: BlockReading): Array<[number, number]> {
   const spans: Array<[number, number]> = [];
   let openAt = -1;
-  let fence: Fence | null = null;
+  let fence: OpenFence | null = null;
   for (let i = 0; i < lines.length; i++) {
+    if (fence !== null && reading.ends?.(lines[i], fence)) {
+      spans.push([openAt, i]);
+      fence = null;
+    }
     if (fence === null) {
       fence = reading.open(lines[i]);
       openAt = i;
@@ -140,22 +180,34 @@ function startsIndentedCode(lines: readonly string[], i: number): boolean {
   return NON_PARAGRAPH.test(prev) || containerFence(lines[i - 1]) !== null;
 }
 
+/** Lines inside a fence by the certain parses AND the container reading, which
+ * also sees an indented opener that a later column-0 marker closes. */
+function surelyFencedLines(lines: readonly string[]): boolean[] {
+  const inContainer = lines.map(() => false);
+  for (const [open, end] of fenceSpans(lines, READINGS[2])) inContainer.fill(true, open, end + 1);
+  return certainlyFencedLines(lines).map((certain, i) => certain && inContainer[i]);
+}
+
+/** Quote depth of a line, and where its text starts if that is indented code. */
+function indentedText(line: string): { depth: number; at: number | null } {
+  const quotes = QUOTE_MARKERS.exec(line)?.[0] ?? "";
+  const rest = line.slice(quotes.length);
+  const at = quotes.length + rest.length - rest.trimStart().length;
+  return { depth: quotes.split(">").length - 1, at: indentColumns(rest) >= 4 ? at : null };
+}
+
 /**
  * Custom prefixes that start with `>` collide with quote-marker stripping (LEAD
  * would eat the query), so they are matched separately: only the block's OWN
  * quote markers are stripped. Returns the marker offset for each query line.
  */
-function quoteLedQueries(
-  lines: readonly string[],
-  prefixes: readonly string[],
-  readings: readonly BlockReading[],
-): Map<number, number> {
+function quoteLedQueries(lines: readonly string[], prefixes: readonly string[]): Map<number, number> {
   const found = new Map<number, number>();
   const check = (i: number, at: number): void => {
     // The shallowest reading wins: its offset is ahead of the deeper ones.
     if (prefixes.some((p) => lines[i].startsWith(p, at))) found.set(i, Math.min(at, found.get(i) ?? at));
   };
-  for (const reading of readings) {
+  for (const reading of [...READINGS, ...quoteLedReadings(prefixes)]) {
     for (const [open, end] of fenceSpans(lines, reading)) {
       const fence = reading.open(lines[open]);
       if (fence === null) continue;
@@ -168,28 +220,28 @@ function quoteLedQueries(
       }
     }
   }
-  // Indented blocks. A quoted fence ends with its quote, which the readings
-  // above do not see, so only a certain (column-0) fence may hide a line here.
-  const fenced = certainlyFencedLines(lines);
+  // Indented blocks. A fence in a quote or list item may already have ended
+  // with it, so only a sure (column-0) fence may hide a line here.
+  const fenced = surelyFencedLines(lines);
   lines.forEach((line, i) => {
     if (fenced[i]) return;
-    const quoted = QUOTE_MARKERS.exec(line)?.[0].length ?? 0;
-    const rest = line.slice(quoted);
-    if (indentColumns(rest) < 4) return;
+    const { at } = indentedText(line);
+    if (at === null) return;
     const prev = i === 0 ? "" : lines[i - 1].replace(QUOTE_MARKERS, "");
     const follows = prev.trim() === "" || NON_PARAGRAPH.test(prev) || containerFence(lines[i - 1]) !== null;
-    if (follows) check(i, quoted + rest.length - rest.trimStart().length);
+    if (follows) check(i, at);
   });
   return found;
 }
 
-/** Lines that open a code block's content under some reading. */
-function firstContentLines(lines: readonly string[], readings: readonly BlockReading[]): Set<number> {
+/** Lines that open a code block's content under some reading. `extra` readings
+ * only add blocks; with them, only a sure fence hides an indented block. */
+function firstContentLines(lines: readonly string[], extra: readonly BlockReading[] = []): Set<number> {
   const firsts = new Set<number>();
-  const fenced = lines.map(() => false);
-  for (const reading of readings) {
+  const fenced = extra.length > 0 ? surelyFencedLines(lines) : lines.map(() => false);
+  for (const reading of [...READINGS, ...extra]) {
     for (const [open, end] of fenceSpans(lines, reading)) {
-      fenced.fill(true, open, Math.min(end + 1, lines.length));
+      if (extra.length === 0) fenced.fill(true, open, Math.min(end + 1, lines.length));
       for (let i = open + 1; i < end; i++) {
         if (isBlank(lines[i])) continue;
         firsts.add(i);
@@ -203,6 +255,39 @@ function firstContentLines(lines: readonly string[], readings: readonly BlockRea
   return firsts;
 }
 
+/** Insert the marker at `at`. */
+function markAt(line: string, at: number): string {
+  return line.slice(0, at) + INERT_MARKER + line.slice(at);
+}
+
+/**
+ * A quote can start, end or (when a marker lands ahead of its `>`) break
+ * without a blank line, and an indented query right there is a new code block.
+ * Mark it, over-safely, wherever the quote depth changes and right after a line
+ * that broke a quote or is itself marked indented code.
+ */
+function markAtQuoteEdges(
+  lines: readonly string[],
+  prefixes: readonly string[],
+  quoteLed: readonly string[],
+): string[] {
+  const fenced = surelyFencedLines(lines);
+  let afterMarked = false;
+  let depthBefore = 0;
+  return lines.map((original, i) => {
+    let line = original;
+    const { depth, at } = indentedText(line);
+    const edge = !fenced[i] && (afterMarked || depth !== depthBefore);
+    if (edge && at !== null && prefixes.some((p) => line.startsWith(p, at))) line = markAt(line, at);
+    const text = line.slice(LEAD.exec(line)?.[0].length ?? 0);
+    afterMarked =
+      text.startsWith(INERT_MARKER) &&
+      (at !== null || quoteLed.some((p) => text.startsWith(p, INERT_MARKER.length)));
+    depthBefore = depth;
+    return line;
+  });
+}
+
 /** Insert the inert marker at the first content line of every code block
  * whose text, trimmed, starts with a query prefix (`=` / `$=` plus any custom ones). */
 export function makeCodeBlockQueriesInert(
@@ -210,17 +295,17 @@ export function makeCodeBlockQueriesInert(
   prefixes: readonly string[] = DEFAULT_INLINE_QUERY_PREFIXES,
 ): string[] {
   const quoteLed = prefixes.filter((p) => p.startsWith(">"));
-  const readings = blockReadings(quoteLed);
   const quoted =
     quoteLed.length > 0 && lines.some((line) => line.includes(">"))
-      ? quoteLedQueries(lines, quoteLed, readings)
+      ? quoteLedQueries(lines, quoteLed)
       : new Map<number, number>();
-  if (quoted.size === 0 && !lines.some((line) => isQueryLine(line, prefixes))) return [...lines];
-  const firsts = firstContentLines(lines, readings);
-  return lines.map((line, i) => {
+  if (quoteLed.length === 0 && !lines.some((line) => isQueryLine(line, prefixes))) return [...lines];
+  const firsts = firstContentLines(lines, quoteLed.length > 0 ? quoteLedReadings(quoteLed) : []);
+  const marked = lines.map((line, i) => {
     const at = quoted.get(i);
     // A `>` query is marked where it starts; that also covers a `=` behind it.
-    if (at !== undefined) return line.slice(0, at) + INERT_MARKER + line.slice(at);
+    if (at !== undefined) return markAt(line, at);
     return firsts.has(i) && isQueryLine(line, prefixes) ? insertAt(line) : line;
   });
+  return quoteLed.length > 0 ? markAtQuoteEdges(marked, prefixes, quoteLed) : marked;
 }
