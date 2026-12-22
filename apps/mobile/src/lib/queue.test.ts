@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // ── In-memory AsyncStorage mock ───────────────────────────────────────────────
 // Same pattern as storage.test.ts — the queue is now a JSON array under one key
@@ -139,6 +139,10 @@ vi.mock("./llmClient", () => ({
   isInsecureTransportError: vi.fn().mockReturnValue(false),
 }));
 
+// The pre-flight itself is real; only its probe is not. Unused unless a test
+// configures a remote provider (the default URL above is blank).
+vi.mock("./hostReachability", () => ({ isHostReachable: vi.fn(async () => true) }));
+
 // ── Mock writer ───────────────────────────────────────────────────────────────
 
 // The raw-first journal drain is covered end to end (real writer, in-memory fs)
@@ -205,6 +209,8 @@ import {
 } from "./queue";
 import { getSettings } from "./settings";
 import { HttpError } from "./httpClient";
+import { isHostReachable } from "./hostReachability";
+import { MAX_UNATTENDED_SENDS } from "./queueBackoff";
 import { subscribeVaultDataChanges } from "./vaultDataChanges";
 
 /** Current persisted queue rows (parsed from the AsyncStorage mock). */
@@ -375,30 +381,85 @@ describe("drainQueue", () => {
   });
 
   describe("background retry pass", () => {
-    const two = () => seed([
-      { id: "a", mode: "idea", payload_json: JSON.stringify({ mode: "idea", text: "one" }), created_at: 100, attempts: 0, last_error: null },
-      { id: "b", mode: "idea", payload_json: JSON.stringify({ mode: "idea", text: "two" }), created_at: 200, attempts: 0, last_error: null },
-    ]);
-
-    it("stops at the first network failure and burns no attempts, however often it runs", async () => {
+    // Row ids are unique in the app and the backoff is keyed on them, so each
+    // test gets its own.
+    let run = 0;
+    const id = (name: string) => `${name}${run}`;
+    const two = () => {
+      run += 1;
+      seed([
+        { id: id("a"), mode: "idea", payload_json: JSON.stringify({ mode: "idea", text: "one" }), created_at: 100, attempts: 0, last_error: null },
+        { id: id("b"), mode: "idea", payload_json: JSON.stringify({ mode: "idea", text: "two" }), created_at: 200, attempts: 0, last_error: null },
+      ]);
+    };
+    const sent = async () => {
       const { enrichIdea } = await import("./llmClient");
-      vi.mocked(enrichIdea).mockClear();
-      vi.mocked(enrichIdea).mockRejectedValue(new HttpError("no connection", 0));
+      return vi.mocked(enrichIdea).mock.calls.map(([text]) => text);
+    };
+    /** Background passes at the retry timer's steady 120 s for `hours`. */
+    const stayOpen = async (hours: number) => {
+      for (let i = 0; i < hours * 30; i += 1) {
+        vi.setSystemTime(Date.now() + 120_000);
+        await drainQueue({ background: true });
+      }
+    };
+    const TIMEOUT = () => new HttpError("timed out after 20s", 0);
+    beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("a long offline spell sends nothing and costs nothing, then the captures finish", async () => {
+      // The real dispatcher and pre-flight, over a remote provider and no route.
+      const { enrichIdea } = await import("./llmClient");
+      vi.mocked(enrichIdea).mockReset().mockResolvedValue({ markdown: "# T\n", model: "t" });
+      const settings = await getSettings();
+      vi.mocked(getSettings).mockResolvedValue({
+        ...settings,
+        llmProviders: settings.llmProviders.map((p) =>
+          p.id === "omniroute" ? { ...p, baseUrl: "https://llm.example.com" } : p),
+      });
+      vi.mocked(isHostReachable).mockReset().mockResolvedValue(false);
       two();
-      for (let i = 0; i < 12; i += 1) await drainQueue({ background: true });
-      expect(vi.mocked(enrichIdea)).toHaveBeenCalledTimes(12);
+      await stayOpen(12);
+      expect(await sent()).toEqual([]);
+      expect(isHostReachable).toHaveBeenCalledTimes(360); // one probe a pass, not one a row
       expect(rows().map((r) => r.attempts)).toEqual([0, 0]);
+
+      vi.mocked(isHostReachable).mockResolvedValue(true);
+      await stayOpen(1 / 30);
+      expect(await sent()).toEqual(["one", "two"]);
+      expect(rows()).toEqual([]);
+      vi.mocked(getSettings).mockResolvedValue(settings);
     });
 
-    it("a 5xx burns no attempt and does not block the row behind it", async () => {
+    it.each([
+      ["timing out", TIMEOUT],
+      ["answering 502", () => new HttpError("bad gateway", 502)],
+    ])("a first row that keeps %s does not block the row behind it", async (_name, error) => {
       const { enrichIdea } = await import("./llmClient");
-      vi.mocked(enrichIdea)
-        .mockReset()
-        .mockRejectedValueOnce(new HttpError("bad gateway", 502))
-        .mockResolvedValue({ markdown: "# Two\n", model: "t" });
+      vi.mocked(enrichIdea).mockReset().mockImplementation(async (text) => {
+        if (text === "one") throw error();
+        return { markdown: "# Two\n", model: "t" };
+      });
       two();
       await drainQueue({ background: true });
-      expect(rows().map((r) => [r.id, r.attempts])).toEqual([["a", 0]]);
+      expect(await sent()).toEqual(["one", "two"]);
+      expect(rows().map((r) => [r.id, r.attempts])).toEqual([[id("a"), 0]]);
+    });
+
+    it("re-sends a row that always times out a limited number of times, without failing it", async () => {
+      const { enrichIdea } = await import("./llmClient");
+      vi.mocked(enrichIdea).mockReset().mockRejectedValue(TIMEOUT());
+      two();
+      await stayOpen(24);
+      const calls = await sent();
+      expect(calls.filter((t) => t === "one")).toHaveLength(MAX_UNATTENDED_SENDS);
+      expect(calls.filter((t) => t === "two")).toHaveLength(MAX_UNATTENDED_SENDS);
+      expect(rows().map((r) => r.attempts)).toEqual([0, 0]);
+
+      // Still waiting, not failed: opening the app or Capture tries it again.
+      vi.mocked(enrichIdea).mockResolvedValue({ markdown: "# T\n", model: "t" });
+      await drainQueue();
+      expect(rows()).toEqual([]);
     });
 
     it("a failure that is not an outage still counts", async () => {

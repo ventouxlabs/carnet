@@ -23,7 +23,7 @@ export class LlmClientError extends HttpError {
   constructor(
     message: string,
     status: number,
-    opts?: { notConfigured?: boolean; insecureTransport?: boolean },
+    opts?: { notConfigured?: boolean; insecureTransport?: boolean; unreachable?: boolean },
   ) {
     super(message, status, opts);
     this.name = "LlmClientError";

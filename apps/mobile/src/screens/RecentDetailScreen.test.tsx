@@ -672,6 +672,27 @@ describe("RecentDetailScreen — the open note changes underneath", () => {
     expect(screen.queryByText("Discard")).toBeNull();
     expect(await screen.findByText(/enriched words/)).toBeTruthy();
   });
+
+  it("does not swap the note under a running action, and catches up once it ends", async () => {
+    vi.mocked(readNote).mockResolvedValue(ENRICHED_MD);
+    let finish!: () => void;
+    vi.mocked(reEnrichNoteInPlace).mockReturnValueOnce(
+      new Promise((resolve) => { finish = () => resolve({ kind: "failed", reason: "nope" }); }),
+    );
+    const { navigation } = renderScreen();
+    await screen.findByText(/Hello body text\./);
+    openActionsSheet(navigation);
+    fireEvent.click(await screen.findByText("Re-run AI cleanup"));
+    await waitFor(() => expect(reEnrichNoteInPlace).toHaveBeenCalled());
+
+    vi.mocked(readNote).mockResolvedValue("# Kite\n\nsynced words\n");
+    await announce();
+    expect(screen.getByText(/Hello body text\./)).toBeTruthy();
+    expect(screen.queryByText(/synced words/)).toBeNull();
+
+    await act(async () => finish());
+    expect(await screen.findByText(/synced words/)).toBeTruthy();
+  });
 });
 
 describe("RecentDetailScreen — re-enrich family", () => {

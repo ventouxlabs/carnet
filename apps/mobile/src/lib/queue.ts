@@ -59,6 +59,7 @@ import { applyEnrichedPerson, RAW_NOTE_MARKER_FIELDS } from "./personInPlace";
 import { enrichPendingJournalEntry } from "./journalRawEntry";
 import { upsertFrontmatterField } from "./frontmatter";
 import { HttpError } from "./httpClient";
+import { createQueueBackoff } from "./queueBackoff";
 import { invalidateNoteIndex, upsertNoteInIndex } from "./vault";
 import { publishVaultDataChange } from "./vaultDataChanges";
 import { getSettings } from "./settings";
@@ -188,6 +189,9 @@ const PERMANENT_FAILURE_ATTEMPTS = MAX_AUTO_RETRY_ATTEMPTS;
  * the same rows and both try to write — double-write to disk + double-charge
  * OmniRoute. */
 let _draining = false;
+
+/** Limits what the unattended retry may re-send. See queueBackoff.ts. */
+const backoff = createQueueBackoff();
 
 // ── AsyncStorage-backed storage ──────────────────────────────────────────
 // The queue is a JSON array of QueueRow under QUEUE_KEY. Mirrors storage.ts's
@@ -372,8 +376,11 @@ function legacyQueueContext(settings: Awaited<ReturnType<typeof getSettings>>): 
  *
  * `background` marks the unattended retry (queueRetry.ts). It repeats on a
  * timer, so an outage must not use up the attempts of captures that are fine:
- * network and 5xx failures leave the row as it was, and the first network
- * failure ends the pass (the rows behind it would only wait out the same probe).
+ *   - Provider known to be unreachable (pre-flight, nothing sent) → end the pass;
+ *     it costs the row nothing and the rows behind it would meet the same answer.
+ *   - Any other network failure or a 5xx → the row waits longer before its next
+ *     unattended send, up to a limit (queueBackoff.ts), and the pass goes on: a
+ *     capture that always times out must not hold up the ones behind it.
  *
  * Open screens are told once, after the pass, if it changed anything.
  */
@@ -388,6 +395,7 @@ export async function drainQueue(opts: { background?: boolean } = {}): Promise<v
       .sort((a, b) => a.created_at - b.created_at);
 
     for (const row of rows) {
+      if (opts.background && !backoff.isDue(row.id)) continue;
       let payload: QueuePayload;
       try {
         payload = JSON.parse(row.payload_json) as QueuePayload;
@@ -402,6 +410,7 @@ export async function drainQueue(opts: { background?: boolean } = {}): Promise<v
         const drained = await processRow(payload);
         // Success: remove from queue
         await removeRow(row.id);
+        backoff.forget(row.id);
         changed = true;
         vaults.push(drained.vaultContext);
         await indexDrainedNote(drained);
@@ -417,8 +426,11 @@ export async function drainQueue(opts: { background?: boolean } = {}): Promise<v
         // than burning attempts down to a permanent failure.
         if (isNotConfiguredError(e) || isInsecureTransportError(e)) break;
         if (opts.background && e instanceof HttpError) {
-          if (e.status === 0) break;
-          if (e.status >= 500) continue;
+          if (e.unreachable) break;
+          if (e.status === 0 || e.status >= 500) {
+            backoff.recordFailure(row.id);
+            continue;
+          }
         }
         const raw = e instanceof Error ? e.message : String(e);
         const msg = sanitizeError(raw);

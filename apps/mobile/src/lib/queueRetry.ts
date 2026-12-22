@@ -10,6 +10,8 @@
  *
  * It asks the provider rather than the OS: a pass against an unreachable one is
  * a single short probe (enrichmentPreflight.ts) and costs the rows no attempt.
+ * How often one row may actually be re-sent is limited apart from this timer,
+ * in queueBackoff.ts.
  */
 
 /** Waits between passes; the last one repeats. */
