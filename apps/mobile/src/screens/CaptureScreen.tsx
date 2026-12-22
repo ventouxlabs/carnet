@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Keyboard, ScrollView, StyleSheet } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../../App";
-import type { VoiceButtonHandle } from "../voice/VoiceButton";
 import { ModeInput } from "../components/CaptureModeInput";
 import {
   CaptureActionBar,
@@ -15,13 +14,11 @@ import {
 import { getSettings } from "../lib/settings";
 import { captureVaultContext, type VaultContext } from "../lib/vaultContext";
 import { resolveContextRoot } from "../lib/vaultRoot";
-import { recordCapture, type CaptureMode } from "../lib/storage";
-import { DEFAULT_VAULT_PROFILE_ID } from "../lib/vaultProfiles";
+import type { CaptureMode } from "../lib/storage";
 import {
   enrichIdea,
   enrichJournal,
   enrichPerson,
-  promoteIdea as omniPromoteIdea,
 } from "../lib/dispatcher";
 import {
   slugify,
@@ -41,24 +38,21 @@ import { buildSaveFirstRetryPayload, isSaveFirstTextMode, usesSaveFirst } from "
 import { classifyCaptureError } from "../lib/captureErrorDecision";
 import { planSaveFirstOutcome } from "../lib/saveFirstOutcome";
 import { useRawEntryFlows } from "../lib/useRawEntryFlows";
-import { resolveActiveProvider, UNKNOWN_PROVIDER_LABEL } from "../lib/llmProviders";
-import { persistAttachments as persistAttachmentsToVault } from "../lib/attachmentPersistence";
 import { mergeAttachmentRefs } from "../lib/captureAttachmentMerge";
 import { chainHistoryWrite } from "../lib/captureHistory";
 import { localId, todayLocal } from "../lib/captureLocalIds";
 import { confirmSaveIdea, confirmSaveJournal, confirmSavePerson } from "../lib/captureConfirmSave";
-import type { Place } from "../lib/writer";
-import { promoteIdeaOnDisk } from "../lib/promoteIdeaOnDisk";
-import { pickAttachment, type PickedAttachment } from "../lib/attachments";
-import {
-  notifySaved,
-  saveDisabledHint,
-  shouldGuardLeave,
-  useDiscardGuard,
-} from "../lib/captureLeaveGuard";
-import { clearDraft, loadDraft, saveDraft } from "../lib/captureDraft";
-import { enqueue, drainQueue, getQueueDepth, type QueuePayload } from "../lib/queue";
-import { getTagIndex, upsertNoteInIndex } from "../lib/vault";
+import { saveDisabledHint } from "../lib/captureLeaveGuard";
+import { clearDraft } from "../lib/captureDraft";
+import { enqueue, getQueueDepth, type QueuePayload } from "../lib/queue";
+import { upsertNoteInIndex } from "../lib/vault";
+import { bookkeepConfirmedCapture } from "../lib/captureSavedBookkeeping";
+import { useCaptureForm } from "../lib/useCaptureForm";
+import { useCaptureLeave } from "../lib/useCaptureLeave";
+import { useKnownTags } from "../lib/useKnownTags";
+import { usePromoteIdea, type PendingIdea } from "../lib/usePromoteIdea";
+import { useQueueDepth } from "../lib/useQueueDepth";
+import { useStagedCapture } from "../lib/useStagedCapture";
 import {
   buildPreviewSubtitle,
   buildMetaSummary,
@@ -71,19 +65,11 @@ import {
   deriveTitle,
   parseStatusFromMarkdown,
   type CaptureResponse,
-  type IdeaStatus,
 } from "@carnet/shared";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Capture">;
 
 type Phase = CapturePhase;
-
-/** Pending OmniRoute idea result — held in state until user confirms save. */
-interface PendingIdea {
-  slug: string;
-  markdown: string;
-  model: string;
-}
 
 /** Pending OmniRoute journal result — held until user confirms save. */
 interface PendingJournal {
@@ -106,9 +92,6 @@ export default function CaptureScreen({ route, navigation }: Props) {
   // Metadata (tags/location/attachments) lives in a sheet behind the "+"
   // button so it never blocks writing — capture-first, file later.
   const [metaOpen, setMetaOpen] = useState(false);
-  const [text, setText] = useState("");
-  const [transcript, setTranscript] = useState("");
-  const [ocrText, setOcrText] = useState("");
   const [response, setResponse] = useState<CaptureResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   // OmniRoute path: preview data before file write
@@ -120,43 +103,7 @@ export default function CaptureScreen({ route, navigation }: Props) {
   // OmniRoute path: model used for display
   const [omniModel, setOmniModel] = useState<string | null>(null);
 
-  const [queueDepth, setQueueDepth] = useState(0);
   const [showSource, setShowSource] = useState(false);
-  // Attachments picked but not yet written — held until the capture commits
-  // (confirmSave online, or enqueue offline) so cancelling at preview leaves
-  // no orphaned binaries on disk. Idea + Journal only.
-  const [pending, setPending] = useState<PickedAttachment[]>([]);
-  // Mirrors preservedAttachmentsRef for display only: attachments already
-  // written to disk from an earlier submit in this capture (Edit tapped
-  // mid-enrichment), shown read-only in the meta sheet so the user doesn't
-  // wrongly conclude they need to re-attach — see CaptureMetaSheet.
-  const [savedAttachments, setSavedAttachments] = useState<
-    { filename: string; kind: "image" | "file" }[]
-  >([]);
-  // User-entered tags, merged into the note frontmatter at write time (both the
-  // online and offline paths). knownTags backs the autocomplete.
-  const [tags, setTags] = useState<string[]>([]);
-  const [knownTags, setKnownTags] = useState<string[]>([]);
-  // The autocomplete index belongs to one vault. Its identity guard prevents
-  // a slow A read from repainting the suggestions after focus returns under B.
-  const tagVaultContextRef = useRef<VaultContext | null>(null);
-  // User-selected location as a `lat,lon` string, injected into frontmatter on save.
-  const [location, setLocation] = useState<string | null>(null);
-  // Named places for this entry, written into the note BODY (not frontmatter) so
-  // several same-day journal entries each keep their own. Journal only.
-  const [places, setPlaces] = useState<Place[]>([]);
-  // Save-first vs. blocking-preview for Idea. Default false = save-first (the raw
-  // note is written immediately, enrichment updates it in place). Loaded from
-  // settings on mount; Journal/Person never consult it.
-  const [previewBeforeSave, setPreviewBeforeSave] = useState(false);
-  // Which backend the submitting-phase label names — read once alongside
-  // previewBeforeSave so "OmniRoute is structuring…" doesn't show while a
-  // capture is actually enriching via the local backend (or vice versa).
-  const [llmBackend, setLlmBackend] = useState<"omniroute" | "local">("omniroute");
-  // Active provider's display label — read once alongside llmBackend, threaded
-  // into classifyCaptureError/planSaveFirstOutcome so their queue/error copy
-  // names the real provider instead of a hardcoded one.
-  const [providerLabel, setProviderLabel] = useState(UNKNOWN_PROVIDER_LABEL);
   // Saved-screen state for the save-first Idea failure paths (mirrors photo):
   // `degradedReason` = permanent enrichment failure (raw note kept, Re-enrich
   // offered); `enrichNotice` = an info line (queued offline, or conflict).
@@ -219,104 +166,19 @@ export default function CaptureScreen({ route, navigation }: Props) {
   // slug from the edited text and leave the original orphaned as a duplicate.
   const [editingFilepath, setEditingFilepath] = useState<string | null>(null);
 
-  // Draft persistence: restore on entry, autosave (debounced) while typing,
-  // cleared at every point the capture is safely persisted. State (not a
-  // ref) so the autosave effect re-arms as soon as the restore completes —
-  // otherwise text typed before loadDraft resolves isn't persisted until
-  // the next keystroke. The guard also stops the empty first render from
-  // wiping a stored draft before it loads.
-  const [draftLoaded, setDraftLoaded] = useState(false);
-  const [draftProfileId, setDraftProfileId] = useState(DEFAULT_VAULT_PROFILE_ID);
-  useEffect(() => {
-    let cancelled = false;
-    // A draft belongs to the vault that was active when this capture form was
-    // opened. Read Settings before touching its storage key so switching to
-    // Work never restores a half-written Personal note.
-    getSettings()
-      .then((settings) => {
-        const profileId = captureVaultContext(settings).profileId;
-        if (!cancelled) setDraftProfileId(profileId);
-        setPreviewBeforeSave(settings.previewBeforeSave);
-        setLlmBackend(settings.activeProviderId === "relais" ? "local" : "omniroute");
-        if (Array.isArray(settings.llmProviders) && settings.llmProviders.length > 0) {
-          setProviderLabel(
-            resolveActiveProvider(settings.llmProviders, settings.activeProviderId).label,
-          );
-        }
-        return loadDraft(mode, profileId);
-      })
-      .then((draft) => {
-        if (cancelled || !draft) return;
-        // Only fill fields the user hasn't already typed into (e.g. a fast
-        // dictation landing before the async load resolves).
-        setText((cur) => cur || draft.text);
-        setTranscript((cur) => cur || draft.transcript);
-        setOcrText((cur) => cur || draft.ocrText);
-      })
-      // A failed draft read means starting blank — the benign outcome; the
-      // finally below still unlatches draft persistence either way.
-      .catch(() => undefined)
-      .finally(() => {
-        if (!cancelled) setDraftLoaded(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [mode]);
-
-  useEffect(() => {
-    if (!draftLoaded || phase !== "input") return;
-    const timer = setTimeout(() => {
-      saveDraft(mode, { text, transcript, ocrText }, draftProfileId).catch(() => {
-        // Best-effort: a failed autosave must never surface mid-typing.
-      });
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [draftLoaded, draftProfileId, mode, phase, text, transcript, ocrText]);
-
-  useEffect(() => {
-    void getQueueDepth().then(setQueueDepth);
-    // Drain any queued captures on screen open
-    void drainQueue().then(() => getQueueDepth().then(setQueueDepth));
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    let request = 0;
-    const reloadTags = (): void => {
-      // Clear A's values before awaiting B's settings/index reads. The
-      // autocomplete is optional, so an empty list is safer than cross-vault
-      // suggestions while the new profile loads.
-      tagVaultContextRef.current = null;
-      setKnownTags([]);
-      const ticket = ++request;
-      void getSettings()
-        .then((settings) => captureVaultContext(settings))
-        .then((context) => {
-          if (!active) return;
-          tagVaultContextRef.current = context;
-          return getTagIndex(context.profileId, resolveContextRoot(context))
-            .then((index) => ({ context, index }));
-        })
-        .then((result) => {
-          if (
-            active && result && request === ticket &&
-            tagVaultContextRef.current === result.context
-          ) {
-            const { index } = result;
-            setKnownTags(index.tags.map((entry) => entry.tag));
-          }
-        })
-        .catch(() => {});
-    };
-    reloadTags();
-    const unsubscribe = navigation.addListener("focus", reloadTags);
-    return () => {
-      active = false;
-      tagVaultContextRef.current = null;
-      unsubscribe();
-    };
-  }, [navigation]);
+  // Hook order matters: these keep their effects in the order they ran inline
+  // (draft restore, autosave, queue drain, tag load, leave guard).
+  const {
+    text, setText, transcript, setTranscript, ocrText, setOcrText,
+    previewBeforeSave, llmBackend, providerLabel, draftProfileId,
+  } = useCaptureForm(mode, phase);
+  const { queueDepth, setQueueDepth } = useQueueDepth();
+  const knownTags = useKnownTags(navigation);
+  const {
+    pending, savedAttachments, setSavedAttachments, tags, setTags, location, setLocation,
+    places, setPlaces, voiceRef, addAttachment, removeAttachment, persistAttachments,
+    clearStagedAttachmentsAndMeta, clearStagedMeta,
+  } = useStagedCapture({ setError, attemptVaultContextRef });
 
   const currentStatus = useMemo(
     () => parseStatusFromMarkdown(response?.preview_markdown ?? ""),
@@ -342,93 +204,26 @@ export default function CaptureScreen({ route, navigation }: Props) {
     [phase, mode, text, transcript, ocrText],
   );
 
-  // Deliberate exits (a finished save, or an explicit Discard) bypass the
-  // leave-confirmation below.
-  const allowLeaveRef = useRef(false);
-  const leaveSaved = () => {
-    allowLeaveRef.current = true;
-    notifySaved();
-    navigation.goBack();
-  };
-  const discardDraft = useCallback(() => {
-    allowLeaveRef.current = true;
-    void clearDraft(mode, draftProfileId).catch(() => undefined);
-  }, [mode, draftProfileId]);
-  useDiscardGuard(
+  const { leaveSaved, discardDraft } = useCaptureLeave({
     navigation,
-    shouldGuardLeave({ phase, text, transcript, ocrText, pendingCount: pending.length }),
-    allowLeaveRef,
-    discardDraft,
-  );
-  const [promoting, setPromoting] = useState(false);
-
-  // Handle to the active VoiceButton (Idea/Journal). Lets the attach handlers
-  // gracefully stop dictation + commit the partial transcript before the picker
-  // opens — otherwise the picker Activity backgrounds the app and the in-flight
-  // transcript is stranded (never emitted as final).
-  const voiceRef = useRef<VoiceButtonHandle>(null);
-
-  /** Open the picker and stage the chosen attachment. Surfaces the friendly
-   * cap/read error from pickAttachment rather than dropping it. */
-  const addAttachment = async (imagesOnly: boolean): Promise<void> => {
-    voiceRef.current?.stopAndFlush();
-    setError(null);
-    try {
-      const picked = await pickAttachment({ imagesOnly });
-      if (picked) setPending((prev) => [...prev, picked]);
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  const removeAttachment = (index: number): void => {
-    // No stopAndFlush() here: removing a staged chip is a pure state update with
-    // no Activity switch, so dictation isn't interrupted — flushing would only
-    // force-stop the mic mid-sentence. The picker path (addAttachment) is the one
-    // that backgrounds the app and needs the flush.
-    setPending((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  // Remembers which staged attachments are already on disk, keyed by the
-  // picked-attachment object. A failed commit (writeIdea/enqueue threw) leaves
-  // `pending` intact; without this a retry would re-run writeBinary and, since
-  // findCollisionFreeName never overwrites, strand the first write as an
-  // orphan (`sketch.jpg` unreferenced, `sketch-2.jpg` linked). Keying by object
-  // identity also means removing an attachment between attempts drops it
-  // cleanly and a newly-added one still gets written.
-  const persistedRefs = useRef(new WeakMap<PickedAttachment, AttachmentRef>());
-
-  /** Write every staged attachment to the vault (once each) and return the
-   * rel-path references to embed/queue. Thin closure over the current staged
-   * set + the dedup cache; the write/dedup logic lives in
-   * lib/attachmentPersistence so it's unit-testable without a renderer. */
-  const persistAttachments = (vaultContext = attemptVaultContextRef.current): Promise<AttachmentRef[]> =>
-    persistAttachmentsToVault(
-      pending,
-      persistedRefs.current,
-      vaultContext ? resolveContextRoot(vaultContext) : undefined,
-    );
-
-  /** Clear every staged-metadata field once a capture is safely persisted
-   * (written to disk, queued, or enqueued) — repeated across the offline
-   * queue, save-first commit, and confirmSave (Idea/Journal) so the next
-   * capture starts fresh with nothing carried over. */
-  const clearStagedAttachmentsAndMeta = (): void => {
-    setPending([]);
-    setSavedAttachments([]);
-    setTags([]);
-    setLocation(null);
-    setPlaces([]);
-  };
-
-  /** Same clear, minus the attachment fields — Person captures never stage
-   * attachments, so confirmSave's person branch only has tags/location/
-   * places to reset. */
-  const clearStagedMeta = (): void => {
-    setTags([]);
-    setLocation(null);
-    setPlaces([]);
-  };
+    mode,
+    draftProfileId,
+    phase,
+    text,
+    transcript,
+    ocrText,
+    pendingCount: pending.length,
+  });
+  const { promoting, promote } = usePromoteIdea({
+    currentStatus,
+    pendingIdea,
+    setPendingIdea,
+    response,
+    setResponse,
+    setOmniModel,
+    setError,
+    savedFilepath,
+  });
 
   /** Map a save-first enrichment outcome onto the UI: success closes the
    * screen; conflict/queued surface an info banner; permanent failure surfaces
@@ -919,16 +714,14 @@ export default function CaptureScreen({ route, navigation }: Props) {
         });
         clearStagedAttachmentsAndMeta();
         setSavedFilepath(filepath);
-        await recordCapture(
-          { id: localId(), mode, title, filepath, createdAt: Date.now() },
-          attemptVaultContextRef.current?.profileId,
-        );
-        void upsertNoteInIndex(
+        await bookkeepConfirmedCapture({
+          mode,
+          title,
           filepath,
           markdown,
-          attemptVaultContextRef.current?.profileId,
-        ).catch(() => undefined);
-        void clearDraft(mode, attemptVaultContextRef.current?.profileId ?? draftProfileId).catch(() => undefined);
+          attemptVaultContextRef,
+          draftProfileId,
+        });
         setPhase("saved");
         leaveSaved();
       } catch (e: unknown) {
@@ -962,16 +755,14 @@ export default function CaptureScreen({ route, navigation }: Props) {
         });
         clearStagedAttachmentsAndMeta();
         setSavedFilepath(filepath);
-        await recordCapture(
-          { id: localId(), mode, title, filepath, createdAt: Date.now() },
-          attemptVaultContextRef.current?.profileId,
-        );
-        void upsertNoteInIndex(
+        await bookkeepConfirmedCapture({
+          mode,
+          title,
           filepath,
-          dayFileMarkdown,
-          attemptVaultContextRef.current?.profileId,
-        ).catch(() => undefined);
-        void clearDraft(mode, attemptVaultContextRef.current?.profileId ?? draftProfileId).catch(() => undefined);
+          markdown: dayFileMarkdown,
+          attemptVaultContextRef,
+          draftProfileId,
+        });
         setPhase("saved");
         leaveSaved();
       } catch (e: unknown) {
@@ -996,16 +787,14 @@ export default function CaptureScreen({ route, navigation }: Props) {
         });
         clearStagedMeta();
         setSavedFilepath(filepath);
-        await recordCapture(
-          { id: localId(), mode, title, filepath, createdAt: Date.now() },
-          attemptVaultContextRef.current?.profileId,
-        );
-        void upsertNoteInIndex(
+        await bookkeepConfirmedCapture({
+          mode,
+          title,
           filepath,
           markdown,
-          attemptVaultContextRef.current?.profileId,
-        ).catch(() => undefined);
-        void clearDraft(mode, attemptVaultContextRef.current?.profileId ?? draftProfileId).catch(() => undefined);
+          attemptVaultContextRef,
+          draftProfileId,
+        });
         setPhase("saved");
         leaveSaved();
       } catch (e: unknown) {
@@ -1013,37 +802,6 @@ export default function CaptureScreen({ route, navigation }: Props) {
         console.warn("[confirmSave] person failed:", msg, e);
         setError(msg);
       }
-    }
-  };
-
-  const promote = async (next: IdeaStatus) => {
-    if (next === currentStatus || !pendingIdea) return;
-    setError(null);
-    setPromoting(true);
-
-    try {
-      const currentMd = response?.preview_markdown ?? pendingIdea.markdown;
-      const result = await omniPromoteIdea(currentMd, next);
-      const newSlug = slugify(deriveTitle(result.markdown)) || pendingIdea.slug;
-      setPendingIdea({ slug: newSlug, markdown: result.markdown, model: result.model });
-      setOmniModel(result.model);
-      setResponse(buildCapturePreviewResponse(result.markdown, savedFilepath ?? undefined));
-
-      // If file was already written, update it on disk — guarded by the mtime
-      // check so a workstation edit synced in between our read and write is kept
-      // rather than clobbered (closes the promote-idea race, TODO.md).
-      if (savedFilepath) {
-        const { conflict } = await promoteIdeaOnDisk(savedFilepath, next, result.markdown);
-        if (conflict) {
-          setError(
-            "This note changed on disk — reopen it before promoting so your edits aren't lost.",
-          );
-        }
-      }
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setPromoting(false);
     }
   };
 
