@@ -81,3 +81,62 @@ describe("custom prefixes: idempotence", () => {
     if (out !== null) expect(out).toContain("inert: dv: x");
   });
 });
+
+// A prefix starting with ">" collides with blockquote-marker handling: the
+// code-block rule must still see it, as the inline-span rule does.
+describe('custom prefixes starting with ">"', () => {
+  const GT = { inlineQueryPrefixes: [">"] };
+  const cases: Array<[string, string, string]> = [
+    ["inline span", "see `>x`", "see `inert: >x`"],
+    ["fenced block", "```\n>x\n```", "```\ninert: >x\n```"],
+    ["fence with leading space in content", "```\n  > x\n```", "```\n  inert: > x\n```"],
+    ["bare marker line opens the block", "```\n>\nfoo\n```", "```\ninert: >\nfoo\n```"],
+    // The inline-span rule also reads a quoted fence as one span (its `>` markers
+    // count as content), so the opener is marked too: over-safe, and unchanged.
+    ["fence inside a blockquote", "> ```\n> >x\n> ```", "> ```inert: \n> inert: >x\n> ```"],
+    ["fence inside a nested quote", "> > ```\n> > >x\n> > ```", "> > ```inert: \n> > inert: >x\n> > ```"],
+    ["fence inside a list item", "- ```\n  >x\n  ```", "- ```\n  inert: >x\n  ```"],
+    ["indented code block", "para\n\n    >x", "para\n\n    inert: >x"],
+    ["indented block after a quoted fence ends", "> ```\n\n    >x", "> ```\n\n    inert: >x"],
+    ["indented code block in a quote", "> para\n>\n>     >x", "> para\n>\n>     inert: >x"],
+  ];
+  for (const [name, input, expected] of cases) {
+    it(`makes the query inert: ${name}`, () => {
+      for (const run of [sanitizeMarkdown, sanitizeReplyBody]) {
+        const out = run(input, GT);
+        expect(out).toBe(expected);
+        expect(run(out, GT)).toBe(out);
+      }
+    });
+  }
+
+  it("does not read a quoted block's own markers as a query", () => {
+    const lines = ["> ```", "> foo", "> ```", "", "> quoted prose"];
+    expect(makeCodeBlockQueriesInert(lines, ["=", "$=", ">"])).toEqual(lines);
+  });
+
+  it("changes nothing without the custom prefix", () => {
+    for (const [, input] of cases) expect(sanitizeMarkdown(input)).toBe(input);
+  });
+
+  it("is a fixed point on mixed quote/fence input", () => {
+    const o = { inlineQueryPrefixes: [">", ">>", ">x", "x"] };
+    const atoms = [">", ">x", "```", "x", " ", "    ", "- ", "`", "\n", "\n\n"];
+    let seed = 7;
+    const next = () => (seed = (seed * 48271) % 2147483647);
+    for (let i = 0; i < 2000; i++) {
+      const s = Array.from({ length: 1 + (next() % 14) }, () => atoms[next() % atoms.length]).join("");
+      const once = sanitizeMarkdown(s, o);
+      expect(sanitizeMarkdown(once, o), JSON.stringify(s)).toBe(once);
+      const reply = sanitizeReplyBody(s, o);
+      expect(sanitizeReplyBody(reply, o), JSON.stringify(s)).toBe(reply);
+    }
+  });
+
+  it("stays linear on a long quote prefix", () => {
+    const md = `${">".repeat(12_500)} \`\`\`\n${">\n".repeat(5_000)}${">".repeat(12_500)}>x`;
+    const started = Date.now();
+    sanitizeMarkdown(md, GT);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+});

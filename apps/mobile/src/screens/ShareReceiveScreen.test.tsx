@@ -102,7 +102,8 @@ vi.mock("../lib/settings", () => ({
 vi.mock("../voice/VoiceButton", () => ({ VoiceButton: () => null }));
 
 import ShareReceiveScreen from "./ShareReceiveScreen";
-import { enrichSharedLink, isPermanentError } from "../lib/dispatcher";
+import { enrichSharedImage, enrichSharedLink, isPermanentError } from "../lib/dispatcher";
+import { readShareFileAsBase64 } from "../lib/shareHelpers";
 import { HttpError } from "../lib/httpClient";
 import { writeIdea } from "../lib/writer";
 import { getSettings } from "../lib/settings";
@@ -296,5 +297,51 @@ describe("ShareReceiveScreen", () => {
       markdown: "---\nkind: shared-text\n---\n# Enriched\n\nbody\n",
     } as Awaited<ReturnType<typeof enrichSharedLink>>);
     await waitFor(() => expect(writeIdea).toHaveBeenCalledTimes(1));
+  });
+});
+
+// The stubs written when no model ran (degraded link/image, audio, other file)
+// never pass through the provider seam, so the screen itself must hand the
+// vault's custom Dataview prefixes to the sanitizer.
+describe("ShareReceiveScreen custom Dataview prefixes on non-LLM stubs", () => {
+  const file = (fileName: string, mimeType: string) => ({
+    text: null,
+    webUrl: null,
+    files: [{ fileName, mimeType, path: "file:///t/f", size: 3 }],
+  });
+  const cases: Array<[string, NonNullable<MockShareIntent>, string]> = [
+    ["degraded text stub", { text: "see `dv: x` here", webUrl: null, files: null }, ""],
+    ["degraded image stub", file("p.jpg", "image/jpeg"), "see `dv: x` here"],
+    ["audio stub", file("`dv: x`.mp3", "audio/mpeg"), ""],
+    ["other-file stub", file("`dv: x`.pdf", "application/pdf"), ""],
+  ];
+
+  async function saveWith(intent: NonNullable<MockShareIntent>, notes: string, prefixes?: string[]) {
+    shareCtx.shareIntent = intent;
+    vi.mocked(getSettings).mockResolvedValue({
+      activeProviderId: "omniroute",
+      captureFolderPath: "",
+      dataviewInlinePrefixes: prefixes,
+    } as Awaited<ReturnType<typeof getSettings>>);
+    vi.mocked(enrichSharedLink).mockRejectedValue(new Error("unreachable"));
+    vi.mocked(enrichSharedImage).mockRejectedValue(new Error("unreachable"));
+    vi.mocked(readShareFileAsBase64).mockResolvedValue("AAAA");
+    renderScreen();
+    if (notes) fireEvent.change(screen.getByPlaceholderText("Type any extra context here"), { target: { value: notes } });
+    fireEvent.click(await screen.findByText("Save to vault"));
+    await waitFor(() => expect(writeIdea).toHaveBeenCalledTimes(1));
+    return vi.mocked(writeIdea).mock.calls[0][1];
+  }
+
+  it.each(cases)("%s makes a configured prefix inert", async (_name, intent, notes) => {
+    const body = await saveWith(intent, notes, ["dv:"]);
+    expect(body).toContain("`inert: dv: x`");
+    expect(body).not.toContain("`dv: x`");
+  });
+
+  it.each(cases)("%s is untouched with no custom prefixes", async (_name, intent, notes) => {
+    const body = await saveWith(intent, notes);
+    expect(body).toContain("`dv: x`");
+    expect(body).not.toContain("inert");
   });
 });

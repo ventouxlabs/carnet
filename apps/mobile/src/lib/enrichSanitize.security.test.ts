@@ -607,15 +607,17 @@ describe("invariants — idempotent over the corpus, both modes", () => {
 // ── on*= false positives: prose is not an attribute ───────────────────────────
 
 describe("on*= in prose keeps every word", () => {
-  const prose: Array<[string, string, string]> = [
-    ["take pills once = daily ok", "once", "daily ok"],
-    ["the only = sign", "only", "sign"],
-    ["set online=true in config", "online", "true in config"],
-    ["- [ ] once = twice", "once", "twice"],
+  // [input, exact output, two words that must survive]
+  const prose: Array<[string, string, string, string]> = [
+    ["take pills once = daily ok", "take pills once &#61; daily ok", "once", "daily ok"],
+    ["the only = sign", "the only &#61; sign", "only", "sign"],
+    ["set online=true in config", "set online&#61;true in config", "online", "true in config"],
+    ["- [ ] once = twice", "- [ ] once &#61; twice", "once", "twice"],
   ];
-  for (const [input, a, b] of prose) {
+  for (const [input, expected, a, b] of prose) {
     it(`keeps the words of ${JSON.stringify(input)}`, () => {
       const out = sanitizeMarkdown(`# T\n\n${input}\n`);
+      expect(out).toBe(`# T\n\n${expected}\n`);
       expect(out).toContain(a);
       expect(out).toContain(b);
       expect(out).not.toMatch(/on[a-z]+\s*=/i);
