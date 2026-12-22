@@ -1,5 +1,5 @@
 import { useState, type Ref } from "react";
-import { StyleSheet, View } from "react-native";
+import { Keyboard, StyleSheet, View } from "react-native";
 import { Button, HelperText, TextInput } from "react-native-paper";
 
 import { VoiceButton, type VoiceButtonHandle } from "../voice/VoiceButton";
@@ -139,6 +139,8 @@ function PersonInput({
 
   const open = async () => {
     setHint(null);
+    // The autofocused card field would leave the keyboard over Capture.
+    Keyboard.dismiss();
     setScannerVisible(true);
   };
 
