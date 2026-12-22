@@ -144,6 +144,11 @@ describe('custom prefixes starting with ">"', () => {
     ["quote that interrupts a paragraph", "- ~~~\n> = y\n= y\n>     = y", "- ~~~\ninert: > = y\n= y\n>     inert: = y"],
     ["quoted fence reopened after its quote", "> ~~~\n    > y\n> ~~~\n> = y", "> ~~~\n    inert: > y\n> ~~~\n> inert: = y"],
     ["fence that a column-0 marker closes", " ~~~\n~~~\n> = y\n>     = y", " ~~~\n~~~\ninert: > = y\n>     inert: = y"],
+    [
+      "nested fences that a column-0 marker closes",
+      "> ~~~\n  ~~~\n~~~\n> = y\n>     = y",
+      "> ~~~\n  ~~~\n~~~\ninert: > = y\n>     inert: = y",
+    ],
     ["fence opened where a quoted one ends", "> ~~~\n  ~~~\n> ~~~", "> ~~~\n  ~~~\ninert: > ~~~"],
     ["indented block where a quote ends", "> ~~~\n> = y\n    = y", "> ~~~\n> inert: = y\n    inert: = y"],
   ];
