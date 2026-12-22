@@ -63,4 +63,140 @@ describe('restoreFromOriginal', () => {
   it('keeps an empty body empty', () => {
     expect(r('a\n', '')).toBe('');
   });
+
+  describe('restores a form only where the original wrote that form', () => {
+    const A = '[https://a.io](https://a.io)';
+    const X = '\\[\\[x\\]\\]';
+    const unchanged = (original: string, edited: string) => expect(r(original, edited)).toBe(edited);
+
+    it.each([
+      ['a longer URL', 'https://a.io/page\n'],
+      ['the destination of a link', '[site](https://a.io)\n'],
+      ['the label of a link', '[at https://a.io now](https://b.io)\n'],
+      ['an image', '![https://a.io](https://a.io)\n'],
+      ['a code span', 'run `curl https://a.io now`\n'],
+      ['a double-backtick code span', '`` a`https://a.io ``\n'],
+      ['a fence', '```\nhttps://a.io\n```\n'],
+      ['an indented code block', 'x\n\n    https://a.io\n'],
+      ['a word', 'foohttps://a.io\n'],
+    ])('a URL found only in %s', (_n, original) => {
+      unchanged(original, `new ${A} here\n`);
+    });
+    it('an email found only inside a longer one, or in a URL', () => {
+      const e = '[me@x.com](mailto:me@x.com)\n';
+      unchanged('some@x.com.au joe.me@x.com\n', e);
+      unchanged('ftp://me@x.com/f\n', e);
+    });
+    it('a typed link to a plain word', () => {
+      unchanged('about example.com\n', '[example.com](http://example.com)\n');
+      unchanged('about foo\n', '[foo](foo)\n');
+      unchanged('see www.a.io\n', '[www.a.io](www.a.io)\n');
+    });
+    it('a wikilink found only in code or only escaped', () => {
+      unchanged('`[[x]]`\n', `new ${X}\n`);
+      unchanged('- a\n\n  ```\n  [[x]]\n  ```\n', `new ${X}\n`);
+      unchanged('\\[[x]]\n', `${X}\n`);
+    });
+    it('a callout marker found only in code or mid-line', () => {
+      unchanged('```\n> [!note] T\n```\n', '> \\[!note\\] T\n');
+      unchanged('5 > [!note] T\n', '> \\[!note\\] T\n');
+    });
+    it('leaves a form alone when the original has it more than one way', () => {
+      unchanged('https://a.io and <https://a.io>\n', `${A} and ${A}\n`);
+      unchanged('[[x]] and \\[\\[x\\]\\]\n', `${X} and ${X}\n`);
+      unchanged('> [!note] a\n\n> \\[!note\\] b\n', '> \\[!note\\] a\n\n> \\[!note\\] b\n');
+    });
+    it('still restores a bare URL whose explicit link is only in code', () => {
+      expect(r(`https://a.io and \`${A}\`\n`, `${A} and \`${A}\`\n`)).toBe(`https://a.io and \`${A}\`\n`);
+    });
+  });
+
+  describe('does not restore where the bare form would mean something else', () => {
+    const A = '[https://a.io](https://a.io)';
+    it.each([`${A}bar`, `${A}/x`, `${A}\\*`, `foo${A}`, `!${A}`, `\\${A}`])('%s', (e) => {
+      expect(r('https://a.io\n', `${e}\n`)).toBe(`${e}\n`);
+    });
+    it('text typed straight after an email', () => {
+      const e = '[me@x.com](mailto:me@x.com).au\n';
+      expect(r('me@x.com\n', e)).toBe(e);
+    });
+    it('a wikilink that would become a link label', () => {
+      const e = '\\[\\[x\\]\\](y)\n';
+      expect(r('[[x]]\n', e)).toBe(e);
+    });
+    it('a wikilink inside the label of a link', () => {
+      const e = '[a \\[\\[x\\]\\]](https://b.io)\n';
+      expect(r('[[x]]\n', e)).toBe(e);
+    });
+  });
+
+  it.each([
+    [
+      'a (https://a.io), "https://a.io". <me@x.com>! me@y.com. www.a.io?\n',
+      'a ([https://a.io](https://a.io)), "[https://a.io](https://a.io)". [me@x.com](mailto:me@x.com)! ' +
+        '[me@y.com](mailto:me@y.com). [www.a.io](http://www.a.io)?\n',
+    ],
+    [
+      'https://en.org/Foo(bar)?q=1. https://en.org/Foo)\n',
+      '[https://en.org/Foo(bar)?q=1](https://en.org/Foo(bar)?q=1). [https://en.org/Foo](https://en.org/Foo))\n',
+    ],
+    [
+      '`x`https://a.io, foohttps://a.io\n',
+      '`x`[https://a.io](https://a.io), foo[https://a.io](https://a.io)\n',
+    ],
+    [
+      '- https://a.io\n  - > https://a.io/c\n',
+      '- [https://a.io](https://a.io)\n  - > [https://a.io/c](https://a.io/c)\n',
+    ],
+  ])('restores every form in %j', (original, edited) => {
+    expect(r(original, edited)).toBe(original);
+  });
+
+  describe('never rewrites code', () => {
+    const o = 'https://a.io [[x]]\n';
+    const C = '[https://a.io](https://a.io) \\[\\[x\\]\\]';
+    it.each([
+      ['a longer fence holding a shorter one', `\`\`\`\`\n\`\`\`\n${C}\n\`\`\`\n${C}\n\`\`\`\`\n`],
+      ['a tilde fence', `~~~\n${C}\n~~~\n`],
+      ['a tilde fence holding backticks', `~~~\n\`\`\`\n${C}\n~~~\n`],
+      ['a backtick fence holding tildes', `\`\`\`\n~~~\n${C}\n\`\`\`\n`],
+      ['a fence line with an info string inside a fence', `\`\`\`\n\`\`\`js\n${C}\n\`\`\`\n`],
+      ['a fence in a list item', `- a\n  \`\`\`\n  ${C}\n  \`\`\`\n`],
+      ['a fence in a deep list item', `- a\n  - b\n    - c\n      \`\`\`\n      ${C}\n      \`\`\`\n`],
+      ['a fence on the marker line', `1. \`\`\`\n   ${C}\n   \`\`\`\n`],
+      ['a fence in a blockquote', `> \`\`\`\n> ${C}\n> \`\`\`\n`],
+      ['a fence in a list in a blockquote', `> - a\n>   ~~~\n>   ${C}\n>   ~~~\n`],
+      ['an unclosed fence', `\`\`\`\n${C}\n`],
+      ['an indented code block', `a\n\n    ${C}\n`],
+      ['a double-backtick span', `\`\` a\`b ${C} \`\`\n`],
+      ['a span across lines', `\`a\n${C}\nb\`\n`],
+    ])('%s', (_n, e) => {
+      expect(r(o, e)).toBe(e);
+    });
+    it.each([
+      ['after a fence closes', `\`\`\`\`\n\`\`\`\n\`\`\`\`\n${C}\n`],
+      ['after a tilde fence closes', `~~~\n\`\`\`\n~~~\n${C}\n`],
+      ['after a blockquote ends an unclosed fence', `> \`\`\`\n> x\n\n${C}\n`],
+      ['between escaped backticks', `\\\` ${C} \\\`\n`],
+      ['after an unmatched backtick', `\\\` a \`\` ${C}\n`],
+    ])('but restores %s', (_n, e) => {
+      expect(r(o, e)).toBe(e.replace(C, 'https://a.io [[x]]'));
+    });
+  });
+
+  it('stays roughly linear on large and hostile input', () => {
+    const time = (n: number) => {
+      const units = ['\\[\\[', '[a](', '[https://a.io](https://a.io),', '`', 'a@', '- ', '> ', '*_', '``` `', '- a\n'];
+      const start = process.cpuUsage().user;
+      for (const u of units) {
+        const s = u.repeat(n);
+        r(`https://a.io${s}`, `${s}x`);
+      }
+      return (process.cpuUsage().user - start) / 1000;
+    };
+    time(1000); // warm up
+    // 8x the input: quadratic work would take about 64x as long.
+    const small = Math.max(time(2500), 20);
+    expect(time(20000)).toBeLessThan(small * 30);
+  }, 60000);
 });
