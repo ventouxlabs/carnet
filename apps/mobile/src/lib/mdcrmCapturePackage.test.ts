@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("expo-crypto", () => ({
@@ -18,6 +19,7 @@ vi.mock("./vaultRoot", () => ({
   resolveRoot: async () => root,
 }));
 
+import { CRYPTO_VECTORS } from "./cryptoVectors.fixture";
 import {
   createMdcrmId,
   renderBusinessCardCapture,
@@ -68,5 +70,22 @@ describe("mdcrm capture package", () => {
     });
     expect(markdown).toContain("raw_text_path: ../processing/results/card.ocr.txt");
     expect(markdown).toContain("sync:\n  state: local_only");
+  });
+});
+
+// Known answers for the package hash, produced with crypto-js and committed
+// (phase 1 of the crypto-js replacement plan).
+describe("sha256Base64Bytes known answers", () => {
+  const { sha256 } = CRYPTO_VECTORS;
+  const large = Buffer.alloc(sha256.largeLength);
+  for (let i = 0; i < large.length; i++) large[i] = (i * 31 + 7) & 0xff;
+
+  it.each([
+    ["empty input", Buffer.alloc(0), sha256.empty],
+    ["binary bytes", Buffer.from(sha256.binaryBase64, "base64"), sha256.binary],
+    ["image-sized buffer", large, sha256.large],
+  ])("%s", (_name, bytes, expected) => {
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(expected);
+    expect(sha256Base64Bytes(bytes.toString("base64"))).toBe(expected);
   });
 });

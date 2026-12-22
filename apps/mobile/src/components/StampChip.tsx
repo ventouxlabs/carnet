@@ -12,6 +12,9 @@ interface StampChipProps {
   /** "accent" (default) = teal tag/badge; "stamp" = destructive/attention
    * red; "neutral" = quiet gray for inactive filter pills. */
   tone?: StampTone;
+  /** Centre the pill on a row's line instead of the default top/start
+   * alignment (which keeps it from stretching in a column). */
+  centered?: boolean;
 }
 
 /**
@@ -20,7 +23,7 @@ interface StampChipProps {
  * category/mode labels — and for nothing else decorative (see DESIGN.md).
  * Display-only; wrap in a touchable at the call site when a stamp needs to act.
  */
-export function StampChip({ label, icon, tone = "accent" }: StampChipProps) {
+export function StampChip({ label, icon, tone = "accent", centered }: StampChipProps) {
   const theme = useCarnetTheme();
   const border =
     tone === "stamp"
@@ -52,6 +55,7 @@ export function StampChip({ label, icon, tone = "accent" }: StampChipProps) {
           paddingHorizontal: theme.carnet.spacing.sm,
           paddingVertical: theme.carnet.spacing.xs / 2,
         },
+        centered && styles.centered,
       ]}
     >
       {icon ? <Icon source={icon} size={12} color={foreground} /> : null}
@@ -67,6 +71,7 @@ export function StampChip({ label, icon, tone = "accent" }: StampChipProps) {
 }
 
 const styles = StyleSheet.create({
+  centered: { alignSelf: "center" },
   pill: {
     flexDirection: "row",
     alignItems: "center",

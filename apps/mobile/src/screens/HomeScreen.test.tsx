@@ -192,7 +192,10 @@ describe("HomeScreen", () => {
     vi.mocked(getRecentCaptures).mockResolvedValueOnce([]);
     renderScreen();
     expect(await screen.findByText("Nothing captured yet")).toBeTruthy();
-    expect(screen.getByText("Tap Capture below to write your first note.")).toBeTruthy();
+    // The copy must name the button actually on screen.
+    const fab = screen.getByLabelText("Capture an idea (long-press for more modes)");
+    expect(fab.textContent).toContain("New idea");
+    expect(screen.getByText("Tap New idea below to make your first capture.")).toBeTruthy();
   });
 
   it("reads only the active profile's recents", async () => {

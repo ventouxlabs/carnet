@@ -627,7 +627,7 @@ export default function HomeScreen({ navigation }: Props) {
                 variant="bodyMedium"
                 style={{ color: theme.colors.onSurfaceVariant }}
               >
-                Tap Capture below to write your first note.
+                Tap New idea below to make your first capture.
               </Text>
             </View>
           )

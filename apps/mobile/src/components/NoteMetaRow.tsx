@@ -44,7 +44,7 @@ export function NoteMetaRow({
 }: NoteMetaRowProps) {
   return (
     <View style={[styles.metaRow, { gap: theme.carnet.spacing.sm }]}>
-      <StampChip label={modeStamp(mode).label} icon={modeStamp(mode).icon} />
+      <StampChip label={modeStamp(mode).label} icon={modeStamp(mode).icon} centered />
       {tags.map((tag) => (
         <Pressable
           key={tag}
@@ -66,12 +66,13 @@ export function NoteMetaRow({
           <StampChip label="location" icon="map-marker" />
         </Pressable>
       ) : null}
-      {pendingEnrich ? <StampChip label="pending" icon="sync" tone="stamp" /> : null}
+      {pendingEnrich ? <StampChip label="pending" icon="sync" tone="stamp" centered /> : null}
       {fallbackProviderId ? (
         <StampChip
           label={`via ${fallbackProviderId}`}
           icon="swap-horizontal"
           tone="neutral"
+          centered
         />
       ) : null}
       <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>

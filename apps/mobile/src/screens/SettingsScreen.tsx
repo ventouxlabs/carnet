@@ -11,6 +11,7 @@ import {
   Switch,
   Text,
   TextInput,
+  Portal,
 } from "react-native-paper";
 
 import {
@@ -49,6 +50,8 @@ import {
   toggleNotification,
 } from "../lib/settingsPersistence";
 import { migratePreVaultNotes } from "../lib/vaultMigration";
+import { folderAfterProfileChange, hasPendingFolder } from "../lib/pendingCaptureFolder";
+import { DiscardFolderDialog } from "../components/DiscardFolderDialog";
 import { PromptOverridesSection } from "../components/PromptOverridesSection";
 import { DiagnosticsSection } from "../components/DiagnosticsSection";
 import { SettingsTransferSection } from "../components/SettingsTransferSection";
@@ -89,6 +92,8 @@ export default function SettingsScreen() {
   const [vaultProfiles, setVaultProfiles] = useState<VaultProfileState | null>(null);
   const [newVaultName, setNewVaultName] = useState("");
   const [newVaultRoot, setNewVaultRoot] = useState("");
+  /** Set while asking whether a vault change may drop an unsaved folder. */
+  const [discardThen, setDiscardThen] = useState<{ run: () => void } | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -206,6 +211,13 @@ export default function SettingsScreen() {
     let routingError: string | null = null;
     try {
       const persisted = await getSettings();
+      // The folder just saved belongs to the active profile; a later profile
+      // change must not write the pre-save root back over it.
+      setVaultProfiles(normaliseVaultProfileState({
+        profiles: persisted.vaultProfiles,
+        activeProfileId: persisted.activeVaultProfileId,
+        legacyCaptureFolderPath: persisted.captureFolderPath,
+      }));
       const vaultContext = captureVaultContext(persisted);
       await captureNotification.setVaultContext(vaultContext.profileId, vaultContext.rootUri);
     } catch (e: unknown) {
@@ -414,7 +426,18 @@ export default function SettingsScreen() {
     // This comes only after the durable native transition, so UI-active and
     // receipt-time routing cannot disagree.
     setVaultProfiles(next);
-    setForm((current) => current ? { ...current, captureFolderPath: active.rootUri } : current);
+    setForm((current) => current && vaultProfiles
+      ? { ...current, captureFolderPath: folderAfterProfileChange(current.captureFolderPath, vaultProfiles, next) }
+      : current);
+  };
+
+  /** Run `change` now, or only after the user agrees to lose the unsaved folder. */
+  const confirmFolderDiscard = (change: () => void) => {
+    if (vaultProfiles && hasPendingFolder(form.captureFolderPath, vaultProfiles)) {
+      setDiscardThen({ run: change });
+      return;
+    }
+    change();
   };
 
   const switchVault = async (profileId: string) => {
@@ -509,7 +532,11 @@ export default function SettingsScreen() {
               key={profile.id}
               title={profile.name}
               description={captureFolderLabel(profile.rootUri) || "App sandbox folder"}
-              onPress={() => void switchVault(profile.id)}
+              onPress={() => {
+                // Re-selecting the active vault keeps the draft, so no prompt.
+                if (profile.id === vaultProfiles.activeProfileId) void switchVault(profile.id);
+                else confirmFolderDiscard(() => void switchVault(profile.id));
+              }}
               right={() => profile.id === vaultProfiles.activeProfileId ? <Text>Active</Text> : null}
             />
           ))}
@@ -517,7 +544,7 @@ export default function SettingsScreen() {
             <Button
               mode="text"
               compact
-              onPress={() => void removeVault(vaultProfiles.activeProfileId)}
+              onPress={() => confirmFolderDiscard(() => void removeVault(vaultProfiles.activeProfileId))}
             >
               Remove active profile
             </Button>
@@ -843,6 +870,17 @@ export default function SettingsScreen() {
         {migrationMessage ?? ""}
       </Snackbar>
 
+      <Portal>
+        <DiscardFolderDialog
+          theme={theme}
+          visible={discardThen !== null}
+          onKeepEditing={() => setDiscardThen(null)}
+          onDiscard={() => {
+            setDiscardThen(null);
+            discardThen?.run();
+          }}
+        />
+      </Portal>
     </ScrollView>
   );
 }
