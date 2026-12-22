@@ -1008,6 +1008,34 @@ describe("queue at-rest encryption", () => {
     expect(rows()).toHaveLength(0);
   });
 
+  it("drains past sealed rows that open to nothing usable", async () => {
+    const { CRYPTO_VECTORS } = await import("./cryptoVectors.fixture");
+    const { __resetQueueKeyCache } = await import("./queueCrypto");
+    const { enrichIdea } = await import("./llmClient");
+    vi.mocked(enrichIdea).mockResolvedValue({ markdown: "# Fine" } as never);
+    _secureStore.set("carnet.queue.key.v1", CRYPTO_VECTORS.masterKeyB64);
+    __resetQueueKeyCache();
+    await enqueue({ mode: "idea", text: "still here" });
+    const good = rows()[0];
+    const [tag, iv, ct, mac] = good.payload_json.split(":");
+    // Authentic but undecodable, tampered, truncated: all older than the good row.
+    const bad = [
+      ...Object.values(CRYPTO_VECTORS.hostile),
+      [tag, iv, `A${ct.slice(1)}`, mac.replace(/^./, (c) => (c === "A" ? "B" : "A"))].join(":"),
+      [tag, iv, ct.slice(0, 20), mac].join(":"),
+      `${tag}:::`,
+    ];
+    seed([
+      ...bad.map((payload_json, i) => ({ ...good, id: `bad-${i}`, payload_json, created_at: i })),
+      good,
+    ]);
+
+    await drainQueue();
+
+    expect(vi.mocked(enrichIdea).mock.calls.map(([text]) => text)).toEqual(["still here"]);
+    expect(rows()).toHaveLength(0);
+  });
+
   it("does not nest envelopes across repeated writes", async () => {
     // Each write decrypts then re-seals with a fresh IV, so the stored envelope
     // is not byte-stable — what must hold is that it stays exactly ONE envelope

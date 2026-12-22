@@ -7,10 +7,10 @@
  * durable source material; extracted contacts remain server-side decisions.
  */
 import * as Crypto from "expo-crypto";
-import SHA256 from "crypto-js/sha256";
-import Base64 from "crypto-js/enc-base64";
-import Hex from "crypto-js/enc-hex";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 
+import { base64ToBytes } from "./byteEncoding";
 import { extFromMime, updateNote, writeBinary, writeTextFile } from "./writer";
 import { resolveRoot, type Root } from "./vaultRoot";
 
@@ -43,7 +43,7 @@ export async function createMdcrmId(
 
 /** SHA-256 over the original decoded image bytes, not over its base64 text. */
 export function sha256Base64Bytes(base64: string): string {
-  return SHA256(Base64.parse(base64)).toString(Hex);
+  return bytesToHex(sha256(base64ToBytes(base64)));
 }
 
 /**
