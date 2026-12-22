@@ -1,7 +1,7 @@
 // Copyright (C) 2025 Ventoux Advisory, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { CODE_MASK, proseBlocks } from "./markdownProse";
+import { CODE_MASK, proseBlocks, type ProseBlock } from "./markdownProse";
 
 /**
  * The rich editor turns bare URLs, `www.` hosts, emails and `<autolinks>` into
@@ -106,10 +106,16 @@ function hrefOf(target: string): string {
 /**
  * "" where any markdown parser starts a bare link; otherwise the character
  * before it. `foohttps://a.io` is only written back where the original also
- * glued the URL to that character.
+ * glued the URL to that character. A blockquote's `>` is a line start, not
+ * text, and the editor writes a literal `&`, `<` or `>` as an entity.
  */
-function boundaryBefore(text: string, i: number): string {
+function boundaryBefore(text: string, i: number, quoteEnds: Set<number>): string {
+  if (quoteEnds.has(i)) return "";
   const c = i > 0 ? text[i - 1] : "";
+  if (c === ";") {
+    const entity = /&(amp|lt|gt);$/.exec(text.slice(Math.max(0, i - 5), i));
+    if (entity) return { amp: "&", lt: "<", gt: ">" }[entity[1]]!;
+  }
   return /^[\s(*_~]$/.test(c) ? "" : c;
 }
 
@@ -160,7 +166,7 @@ function indexForms(original: string): FormIndex {
     if (target.includes(CODE_MASK)) return;
     index.links.set(target, (index.links.get(target) ?? 0) | form);
   };
-  for (const { masked } of proseBlocks(original)) {
+  for (const { masked, quoteEnds } of proseBlocks(original)) {
     for (const m of masked.matchAll(CALLOUT)) {
       if (!m[1].trimEnd().endsWith(">") || m[3].includes(CODE_MASK)) continue;
       (m[2] || m[4] ? index.escapedCallouts : index.callouts).add(unescapeMd(m[3]));
@@ -186,7 +192,7 @@ function indexForms(original: string): FormIndex {
       // The destination of a link this scan could not pair up.
       if (text.slice(Math.max(0, at - 2), at) === "](") return;
       addLink(target, BARE);
-      index.bareInContext.add(boundaryBefore(text, at) + target);
+      index.bareInContext.add(boundaryBefore(text, at, quoteEnds) + target);
     };
     let end = 0; // end of the last URL run; emails inside one are part of it
     URL_START.lastIndex = 0;
@@ -213,7 +219,8 @@ function scanEmails(
   let floor = from;
   for (let at = text.indexOf("@", from); at >= 0 && at < to; at = text.indexOf("@", at + 1)) {
     let start = at;
-    while (start > floor && EMAIL_LOCAL.test(text[start - 1])) start--;
+    // An escaped character, as in `\_me@x.com`, is text before the email.
+    while (start > floor && EMAIL_LOCAL.test(text[start - 1]) && !isEscaped(text, start - 1)) start--;
     floor = at + 1;
     EMAIL_DOMAIN_RUN.lastIndex = at + 1;
     let domain = EMAIL_DOMAIN_RUN.exec(text)![0];
@@ -246,7 +253,12 @@ interface Replacement {
   text: string;
 }
 
-function linkReplacement(text: string, m: RegExpExecArray, index: FormIndex): string | null {
+function linkReplacement(
+  text: string,
+  m: RegExpExecArray,
+  index: FormIndex,
+  boundary: string,
+): string | null {
   const [, target, href] = m;
   const at = m.index;
   if (href !== hrefOf(target)) return null;
@@ -255,11 +267,11 @@ function linkReplacement(text: string, m: RegExpExecArray, index: FormIndex): st
   const forms = index.links.get(target);
   if (forms === AUTOLINK) return `<${target}>`;
   if (forms !== BARE) return null; // unknown, explicit, or ambiguous
-  if (!index.bareInContext.has(boundaryBefore(text, at) + target)) return null;
+  if (!index.bareInContext.has(boundary + target)) return null;
   return endsCleanly(target, text, at + m[0].length) ? target : null;
 }
 
-function restoreProse(raw: string, masked: string, index: FormIndex): string {
+function restoreProse({ raw, masked, quoteEnds }: ProseBlock, index: FormIndex): string {
   const found: Replacement[] = [];
   for (const m of masked.matchAll(CALLOUT)) {
     const name = unescapeMd(m[3]);
@@ -275,9 +287,16 @@ function restoreProse(raw: string, masked: string, index: FormIndex): string {
     if (!index.wikilinks.has(target) || index.escapedWikilinks.has(target)) continue;
     found.push({ start: m.index - 1, end: m.index + m[0].length, text: `[[${target}]]` });
   }
+  let bareEnd = -1; // where the last link made bare ends; text there would join it
   for (const m of masked.matchAll(SELF_LINK)) {
-    const text = linkReplacement(masked, m, index);
-    if (text !== null) found.push({ start: m.index, end: m.index + m[0].length, text });
+    if (m.index === bareEnd) continue;
+    // Links are hidden here as in the index, so one just before gives the same context.
+    const boundary = boundaryBefore(outsideLinks, m.index, quoteEnds);
+    const text = linkReplacement(masked, m, index, boundary);
+    if (text === null) continue;
+    const end = m.index + m[0].length;
+    if (text === m[1]) bareEnd = end;
+    found.push({ start: m.index, end, text });
   }
   if (found.length === 0) return raw;
 
@@ -303,9 +322,9 @@ export function restoreFromOriginal(original: string, edited: string): string {
   const index = indexForms(original);
   let body = "";
   let last = 0;
-  for (const { start, raw, masked } of proseBlocks(edited)) {
-    body += edited.slice(last, start) + restoreProse(raw, masked, index);
-    last = start + raw.length;
+  for (const block of proseBlocks(edited)) {
+    body += edited.slice(last, block.start) + restoreProse(block, index);
+    last = block.start + block.raw.length;
   }
   body += edited.slice(last);
   const trimmed = body.slice(0, body.length - trailingNewlines(body));

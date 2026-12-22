@@ -152,6 +152,35 @@ describe('restoreFromOriginal', () => {
     expect(r(original, edited)).toBe(original);
   });
 
+  // Each edited text is what the editor writes for the original, plus ' new'.
+  it.each([
+    ['>https://a.io\n', '> [https://a.io](https://a.io) new', '> https://a.io new\n'],
+    ['> a\n>https://a.io\n', '> a\n> [https://a.io](https://a.io) new', '> a\n> https://a.io new\n'],
+    ['>me@x.com\n', '> [me@x.com](mailto:me@x.com) new', '> me@x.com new\n'],
+    ['>>www.a.io\n', '> > [www.a.io](http://www.a.io) new', '> > www.a.io new\n'],
+    ['-\t>https://a.io\n', '- \n  > [https://a.io](https://a.io) new', '- \n  > https://a.io new\n'],
+    ['a>https://a.io\n', 'a&gt;[https://a.io](https://a.io) new', 'a&gt;https://a.io new\n'],
+    ['&me@x.com\n', '&amp;[me@x.com](mailto:me@x.com) new', '&amp;me@x.com new\n'],
+    ['\\_me@x.com\n', '\\_[me@x.com](mailto:me@x.com) new', '\\_me@x.com new\n'],
+    ['![i](j)https://a.io\n', '![i](j)[https://a.io](https://a.io) new', '![i](j)https://a.io new\n'],
+  ])('restores the bare link of %j', (original, edited, expected) => {
+    expect(r(original, edited)).toBe(expected);
+  });
+
+  it('does not take a literal ">" for a blockquote marker', () => {
+    for (const original of ['a >https://a.io\n', 'a\n    >https://a.io\n']) {
+      const e = 'new [https://a.io](https://a.io)\n> [https://a.io](https://a.io)\n';
+      expect(r(original, e)).toBe(e);
+    }
+    const e = 'a&gt;[https://a.io](https://a.io)\n';
+    expect(r('>https://a.io\n', e)).toBe(e);
+  });
+
+  it('does not run two adjacent links together', () => {
+    const E = '[me@x.com](mailto:me@x.com)';
+    expect(r('me@x.com `x`me@x.com\n', `${E}${E}\n`)).toBe(`me@x.com${E}\n`);
+  });
+
   describe('never rewrites code', () => {
     const o = 'https://a.io [[x]]\n';
     const C = '[https://a.io](https://a.io) \\[\\[x\\]\\]';

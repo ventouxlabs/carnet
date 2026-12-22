@@ -19,6 +19,8 @@ export interface ProseBlock {
   raw: string;
   /** Same length as `raw`, code span characters replaced by CODE_MASK. */
   masked: string;
+  /** Offsets in `raw` where text directly follows a blockquote's `>` marker. */
+  quoteEnds: Set<number>;
 }
 
 interface Container {
@@ -55,6 +57,14 @@ function expandTabs(line: string): string {
   return out;
 }
 
+/** The offset in `line` of a column of its tab-expanded form. */
+function offsetOfColumn(line: string, column: number): number {
+  if (!line.includes("\t")) return column;
+  let at = 0;
+  for (let col = 0; col < column; at++) col += line[at] === "\t" ? 4 - (col % 4) : 1;
+  return at;
+}
+
 function countSpaces(line: string, at: number): number {
   let n = 0;
   while (line[at + n] === " ") n++;
@@ -69,9 +79,12 @@ class BlockScanner {
   private stack: Container[] = [];
   private fence: { char: string; length: number } | null = null;
   private inParagraph = false;
+  /** Column after the last blockquote marker of the current line, or -1. */
+  quoteEnd = -1;
 
   next(source: string): { code: boolean; continues: boolean } {
     const line = expandTabs(source.replace(/\r$/, ""));
+    this.quoteEnd = -1;
     let { at, matched } = this.matchContainers(line);
 
     if (this.fence) {
@@ -116,6 +129,7 @@ class BlockScanner {
         this.stack.push({ indent: null, bare: false });
         matched++;
         opened = true;
+        this.quoteEnd = text + 1;
         at = text + (line[text + 1] === " " ? 2 : 1);
         continue;
       }
@@ -173,7 +187,8 @@ class BlockScanner {
       const spaces = countSpaces(line, at);
       if (indent === null) {
         if (spaces > 3 || line[at + spaces] !== ">") break;
-        at += spaces + (line[at + spaces + 1] === " " ? 2 : 1);
+        this.quoteEnd = at + spaces + 1;
+        at = this.quoteEnd + (line[this.quoteEnd] === " " ? 1 : 0);
       } else if (spaces >= indent) {
         at += indent;
       } else if (at + spaces !== line.length) {
@@ -227,7 +242,7 @@ function maskCodeSpans(raw: string): string {
 
 export function proseBlocks(markdown: string): ProseBlock[] {
   const scanner = new BlockScanner();
-  const ranges: { start: number; end: number }[] = [];
+  const ranges: { start: number; end: number; quoteEnds: Set<number> }[] = [];
   let start = 0;
   let previousWasProse = false;
   for (const line of markdown.split("\n")) {
@@ -235,13 +250,17 @@ export function proseBlocks(markdown: string): ProseBlock[] {
     const end = start + line.length;
     if (!code && line.trim() !== "") {
       if (continues && previousWasProse) ranges[ranges.length - 1].end = end;
-      else ranges.push({ start, end });
+      else ranges.push({ start, end, quoteEnds: new Set() });
+      if (scanner.quoteEnd >= 0) {
+        const range = ranges[ranges.length - 1];
+        range.quoteEnds.add(start - range.start + offsetOfColumn(line, scanner.quoteEnd));
+      }
     }
     previousWasProse = !code;
     start = end + 1;
   }
   return ranges.map((r) => {
     const raw = markdown.slice(r.start, r.end);
-    return { start: r.start, raw, masked: maskCodeSpans(raw) };
+    return { start: r.start, raw, masked: maskCodeSpans(raw), quoteEnds: r.quoteEnds };
   });
 }
