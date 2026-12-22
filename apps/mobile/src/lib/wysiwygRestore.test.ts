@@ -167,6 +167,35 @@ describe('restoreFromOriginal', () => {
     expect(r(original, edited)).toBe(expected);
   });
 
+  // The editor's parser ends an email one character early before `-` or `_`.
+  it.each([
+    ['see me@x.com- ok\n', 'see [me@x.co](mailto:me@x.co)m- ok new', 'see me@x.com- ok new\n'],
+    ['me@x.com_\n', '[me@x.co](mailto:me@x.co)m\\_\n\nnew', 'me@x.com\\_\n\nnew\n'],
+    ['me@x.com-\\_\n', '[me@x.co](mailto:me@x.co)m-\\_ new', 'me@x.com-\\_ new\n'],
+    ['a+t@x-y.co.uk-\n', '[a+t@x-y.co.u](mailto:a+t@x-y.co.u)k- new', 'a+t@x-y.co.uk- new\n'],
+    ['me@x.y.z-\n', '[me@x.y](mailto:me@x.y).z- new', 'me@x.y.z- new\n'],
+    ['me@x.com..au\n', '[me@x.com](mailto:me@x.com)..au new', 'me@x.com..au new\n'],
+    ['me@x.com@y.com\n', '[me@x.com](mailto:me@x.com)@y.com new', 'me@x.com@y.com new\n'],
+    ['me@x.com._\n', '[me@x.com](mailto:me@x.com).\\_ new', 'me@x.com.\\_ new\n'],
+    ['_ask me@x.com_\n', '*ask [me@x.com](mailto:me@x.com)* new', '*ask me@x.com* new\n'],
+    ['_ask me@x.com._\n', '*ask [me@x.com](mailto:me@x.com).* new', '*ask me@x.com.* new\n'],
+    ['_ask me@x.com-_\n', '*ask [me@x.co](mailto:me@x.co)m-* new', '*ask me@x.com-* new\n'],
+    ['_ask me@x.com-\\__\n', '*ask [me@x.co](mailto:me@x.co)m-\\_* new', '*ask me@x.com-\\_* new\n'],
+    ['_me@x.com is me_\n', '*[me@x.com](mailto:me@x.com) is me* new', '*me@x.com is me* new\n'],
+  ])('restores the cut-short or emphasised email of %j', (original, edited, expected) => {
+    expect(r(original, edited)).toBe(expected);
+  });
+
+  it('leaves an email alone when the original did not have that text after it', () => {
+    const E = '[me@x.co](mailto:me@x.co)';
+    expect(r('me@x.co\n', `${E}m-\n`)).toBe(`${E}m-\n`);
+    expect(r('me@x.com-\n', `${E} m-\n`)).toBe(`${E} m-\n`);
+    expect(r('me@x.com-\n', `${E}m-a\n`)).toBe(`${E}m-a\n`);
+    expect(r('me@x.co\\.uk\n', `${E}.uk\n`)).toBe(`${E}.uk\n`);
+    // `me@x.c-` is not an email to the editor at all.
+    expect(r('me@x.c-\n', '[me@x.c](mailto:me@x.c)-\n')).toBe('[me@x.c](mailto:me@x.c)-\n');
+  });
+
   it('does not take a literal ">" for a blockquote marker', () => {
     for (const original of ['a >https://a.io\n', 'a\n    >https://a.io\n']) {
       const e = 'new [https://a.io](https://a.io)\n> [https://a.io](https://a.io)\n';
@@ -215,7 +244,7 @@ describe('restoreFromOriginal', () => {
 
   it('stays roughly linear on large and hostile input', () => {
     const time = (n: number) => {
-      const units = ['\\[\\[', '[a](', '[https://a.io](https://a.io),', '`', 'a@', '- ', '> ', '*_', '``` `', '- a\n'];
+      const units = ['\\[\\[', '[a](', '[https://a.io](https://a.io),', '`', 'a@', 'a@b.cc@', 'a@b.c-.c-', '_a@b.cc_.', '- ', '> ', '*_', '``` `', '- a\n'];
       const start = process.cpuUsage().user;
       for (const u of units) {
         const s = u.repeat(n);

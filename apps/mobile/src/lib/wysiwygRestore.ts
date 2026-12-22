@@ -23,7 +23,7 @@ const EXPLICIT = 4;
 interface FormIndex {
   /** Link text -> bitmask of the forms it was written in. */
   links: Map<string, number>;
-  /** Bare links, each prefixed with what preceded it (see boundaryBefore). */
+  /** Bare links with the text they were glued to (see bareKey). */
   bareInContext: Set<string>;
   wikilinks: Set<string>;
   escapedWikilinks: Set<string>;
@@ -62,8 +62,13 @@ const URL_RUN = /[^\s<]*/y;
 /** Pieces of a URL run. A `(` that never closes matches nothing. */
 const URL_PIECE = /[^?!.,:;*_'"~()&]+|\([^)]*\)|[&?!.,:;*_'"~)]/y;
 const EMAIL_LOCAL = /[A-Za-z0-9._+-]/;
-const EMAIL_DOMAIN_RUN = /[A-Za-z0-9._-]*/y;
-const EMAIL_DOMAIN = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+$/;
+/**
+ * A trailing `-` or `_` makes this give back a character: `me@x.com-` links
+ * `me@x.co` and leaves `m-` as text.
+ */
+const EMAIL_DOMAIN = /[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]*[A-Za-z0-9])+(?![-_])/y;
+/** Text a bare email could run into. Stops at `@`, which keeps scans linear. */
+const EMAIL_TAIL = /(?:[A-Za-z0-9._-]|\\[._-])*@?/y;
 
 const TRAILING_PUNCTUATION = /[?!.,:;*_'"~()&]*(?=[\s<]|$)/y;
 
@@ -118,6 +123,18 @@ function boundaryBefore(text: string, i: number, quoteEnds: Set<number>): string
   }
   return /^[\s(*_~]$/.test(c) ? "" : c;
 }
+
+/** The text glued to the end of an email that ends at i. */
+function emailTail(text: string, i: number): string {
+  EMAIL_TAIL.lastIndex = i;
+  return EMAIL_TAIL.exec(text)![0];
+}
+
+/** "" where the email plainly ends: at a space, a full stop, an escaped character. */
+const gluedPart = (tail: string): string => (/^\.*(?:\\|$)/.test(tail) ? "" : tail);
+
+const bareKey = (boundary: string, target: string, tail: string): string =>
+  `${boundary}${target} ${tail}`;
 
 /**
  * Replace every `[text](dest)` and image with CODE_MASK, reporting the text of
@@ -188,11 +205,11 @@ function indexForms(original: string): FormIndex {
       return CODE_MASK.repeat(whole.length);
     });
 
-    const addBare = (target: string, at: number) => {
+    const addBare = (target: string, at: number, tail = "") => {
       // The destination of a link this scan could not pair up.
       if (text.slice(Math.max(0, at - 2), at) === "](") return;
       addLink(target, BARE);
-      index.bareInContext.add(boundaryBefore(text, at, quoteEnds) + target);
+      index.bareInContext.add(bareKey(boundaryBefore(text, at, quoteEnds), target, gluedPart(tail)));
     };
     let end = 0; // end of the last URL run; emails inside one are part of it
     URL_START.lastIndex = 0;
@@ -210,11 +227,19 @@ function indexForms(original: string): FormIndex {
   return index;
 }
 
+/** Where a run of `_` that could close emphasis starts in `s`, or -1. */
+function emphasisClose(s: string): number {
+  let i = s.search(/_(?![A-Za-z0-9_])/);
+  if (i < 0 || s[i - 1] === "\\") return -1;
+  while (s[i - 1] === "_" && s[i - 2] !== "\\") i--;
+  return i;
+}
+
 function scanEmails(
   text: string,
   from: number,
   to: number,
-  add: (target: string, at: number) => void,
+  add: (target: string, at: number, tail: string) => void,
 ): void {
   let floor = from;
   for (let at = text.indexOf("@", from); at >= 0 && at < to; at = text.indexOf("@", at + 1)) {
@@ -222,26 +247,47 @@ function scanEmails(
     // An escaped character, as in `\_me@x.com`, is text before the email.
     while (start > floor && EMAIL_LOCAL.test(text[start - 1]) && !isEscaped(text, start - 1)) start--;
     floor = at + 1;
-    EMAIL_DOMAIN_RUN.lastIndex = at + 1;
-    let domain = EMAIL_DOMAIN_RUN.exec(text)![0];
-    let length = domain.length;
-    while (domain[length - 1] === ".") length--;
-    domain = domain.slice(0, length);
-    if (start < at && EMAIL_DOMAIN.test(domain) && !/[-_]$/.test(domain)) {
-      add(text.slice(start, at) + "@" + domain, start);
+    if (start === at) continue;
+    EMAIL_DOMAIN.lastIndex = at + 1;
+    const domain = EMAIL_DOMAIN.exec(text);
+    if (!domain) continue;
+    floor = EMAIL_DOMAIN.lastIndex;
+    const tail = emailTail(text, floor);
+    // `_` can be part of an email or emphasis around it, as in `_ask me@x.com._`.
+    // Only the editor's output tells which, so index both readings.
+    const opened = /^_*/.exec(text.slice(start, at))![0].length;
+    const starts = opened > 0 && start + opened < at ? [start, start + opened] : [start];
+    const rest = domain[0] + tail;
+    const close = emphasisClose(rest);
+    let inner: string | null = null;
+    if (close > 0) {
+      EMAIL_DOMAIN.lastIndex = 0;
+      inner = EMAIL_DOMAIN.exec(rest.slice(0, close))?.[0] ?? null;
+    }
+    for (const s of starts) {
+      add(text.slice(s, floor), s, tail);
+      if (inner !== null) add(text.slice(s, at + 1) + inner, s, rest.slice(inner.length, close));
     }
   }
 }
 
-/** True when bare `target`, followed by text[end..], still links to just itself. */
-function endsCleanly(target: string, text: string, end: number): boolean {
+/** True when the original had bare `target` between the same neighbours. */
+function wasBareHere(
+  index: FormIndex,
+  boundary: string,
+  target: string,
+  text: string,
+  end: number,
+): boolean {
+  const had = (tail: string) => index.bareInContext.has(bareKey(boundary, target, tail));
   if (isEmail(target)) {
-    const next = text[end] ?? "";
-    return !/[A-Za-z0-9_@-]/.test(next) && !(next === "." && /[A-Za-z0-9_.-]/.test(text[end + 1] ?? ""));
+    const tail = emailTail(text, end);
+    // The editor escapes a `_` that the original may have had plain.
+    return had(gluedPart(tail)) || had(tail) || had(unescapeMd(tail));
   }
   TRAILING_PUNCTUATION.lastIndex = end;
-  const tail = TRAILING_PUNCTUATION.exec(text);
-  return tail !== null && trimUrl(target + tail[0]) === target;
+  const punctuation = TRAILING_PUNCTUATION.exec(text);
+  return had("") && punctuation !== null && trimUrl(target + punctuation[0]) === target;
 }
 
 /** `[T](T)`, `[T](http://T)` or `[T](mailto:T)`. */
@@ -267,8 +313,7 @@ function linkReplacement(
   const forms = index.links.get(target);
   if (forms === AUTOLINK) return `<${target}>`;
   if (forms !== BARE) return null; // unknown, explicit, or ambiguous
-  if (!index.bareInContext.has(boundary + target)) return null;
-  return endsCleanly(target, text, at + m[0].length) ? target : null;
+  return wasBareHere(index, boundary, target, text, at + m[0].length) ? target : null;
 }
 
 function restoreProse({ raw, masked, quoteEnds }: ProseBlock, index: FormIndex): string {
