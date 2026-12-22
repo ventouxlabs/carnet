@@ -1,3 +1,4 @@
+import { stripFrontmatter } from "./frontmatter";
 import type { NoteIndexEntry } from "./vault";
 
 export interface PersonJournalMatch {
@@ -48,7 +49,9 @@ export async function findPersonJournalMatches(
     if (options.signal?.aborted) return [];
     let body: string;
     try {
-      body = await readBody(entry.uri);
+      // The reader returns the whole file; frontmatter is neither a mention
+      // nor something to show on the card.
+      body = stripFrontmatter(await readBody(entry.uri));
     } catch {
       // A Syncthing/SAF race must not make the entire card disappear.
       continue;

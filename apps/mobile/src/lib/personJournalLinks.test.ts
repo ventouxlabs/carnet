@@ -116,4 +116,20 @@ describe("findPersonJournalMatches", () => {
     ).resolves.toEqual([]);
     expect(read).toHaveBeenCalledTimes(1);
   });
+
+  it("builds the excerpt from the body, not the frontmatter", async () => {
+    const [match] = await findPersonJournalMatches("Ada Lovelace", [
+      journal("file:///vault/Journal/2026-09-14.md"),
+    ], async () => "---\ndate: 2026-09-14\ntags: [journal]\n---\n\nMet Ada Lovelace.\n");
+
+    expect(match.excerpt).toBe("Met Ada Lovelace.");
+  });
+
+  it("does not count a name that only appears in frontmatter", async () => {
+    await expect(
+      findPersonJournalMatches("Ada Lovelace", [
+        journal("file:///vault/Journal/2026-09-14.md"),
+      ], async () => "---\ntags: [ada-lovelace]\n---\nA quiet day.\n"),
+    ).resolves.toEqual([]);
+  });
 });

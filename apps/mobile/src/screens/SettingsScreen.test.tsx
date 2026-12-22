@@ -425,6 +425,115 @@ describe("SettingsScreen", () => {
     });
   });
 
+  describe("unsaved capture folder across vault profile changes", { timeout: 20_000 }, () => {
+    const pickedUri = "content://com.android.externalstorage.documents/tree/primary%3ACarnet";
+
+    /** Stateful settings store that mirrors the one behaviour of the real
+     * writePersisted these tests depend on: the active profile's root follows
+     * `captureFolderPath`. */
+    function seedStore(initial: Settings) {
+      let stored = initial;
+      const write = async (next: Settings): Promise<undefined> => {
+        stored = {
+          ...next,
+          vaultProfiles: next.vaultProfiles?.map((p) =>
+            p.id === next.activeVaultProfileId ? { ...p, rootUri: next.captureFolderPath } : p,
+          ),
+        };
+      };
+      getSettings.mockImplementation(async () => stored);
+      saveSettings.mockImplementation(write);
+      savePersistedOnly.mockImplementation(write);
+      return () => stored;
+    }
+
+    const twoProfiles = () =>
+      baseSettings({
+        vaultProfiles: [
+          { id: "default", name: "Personal", rootUri: "file:///personal", createdAt: 0 },
+          { id: "work", name: "Work", rootUri: "file:///work", createdAt: 1 },
+        ],
+        activeVaultProfileId: "default",
+        captureFolderPath: "file:///personal",
+      });
+
+    const rootsById = (s: Settings) =>
+      Object.fromEntries((s.vaultProfiles ?? []).map((p) => [p.id, p.rootUri]));
+
+    const previousOS = Platform.OS;
+
+    // vi.clearAllMocks keeps implementations: put the stateless defaults back.
+    afterEach(() => {
+      (Platform as { OS: string }).OS = previousOS;
+      getSettings.mockImplementation(async () => baseSettings());
+      saveSettings.mockImplementation(async () => undefined);
+      savePersistedOnly.mockImplementation(async () => undefined);
+    });
+
+    async function pickFolder() {
+      (Platform as { OS: string }).OS = "android";
+      renderScreen();
+      fireEvent.click(await screen.findByText("Pick folder"));
+      await screen.findByDisplayValue("primary:Carnet");
+    }
+
+    async function addSecondVault() {
+      fireEvent.change(screen.getByLabelText("New vault name"), { target: { value: "Archive" } });
+      fireEvent.click(screen.getByText("Add vault profile"));
+      await screen.findByText("Archive");
+    }
+
+    it("keeps a picked, unsaved folder when another profile is added", async () => {
+      const stored = seedStore(twoProfiles());
+      await pickFolder();
+      await addSecondVault();
+      expect(screen.getByDisplayValue("primary:Carnet")).toBeTruthy();
+      // Still pending: nothing durable changed for any existing profile.
+      expect(rootsById(stored())).toMatchObject({ default: "file:///personal", work: "file:///work" });
+    });
+
+    it("does not revert a saved folder when a profile is added afterwards", async () => {
+      const stored = seedStore(twoProfiles());
+      await pickFolder();
+      fireEvent.click(screen.getByText("Save"));
+      await waitFor(() => expect(rootsById(stored()).default).toBe(pickedUri));
+      await screen.findByText("Settings saved");
+      await addSecondVault();
+      expect(rootsById(stored()).default).toBe(pickedUri);
+      expect(screen.getByDisplayValue("primary:Carnet")).toBeTruthy();
+    });
+
+    it("warns before a vault switch discards the folder, and never moves it to the other profile", async () => {
+      const stored = seedStore(twoProfiles());
+      await pickFolder();
+      fireEvent.click(screen.getByText("Work"));
+      expect(await screen.findByText("Discard unsaved folder?")).toBeTruthy();
+      expect(savePersistedOnly).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByText("Keep editing"));
+      await waitFor(() => expect(screen.queryByText("Discard unsaved folder?")).toBeNull());
+      expect(screen.getByDisplayValue("primary:Carnet")).toBeTruthy();
+      expect(savePersistedOnly).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByText("Work"));
+      fireEvent.click(await screen.findByText("Discard folder"));
+      await screen.findByDisplayValue("file:///work");
+      expect(stored().activeVaultProfileId).toBe("work");
+      expect(rootsById(stored())).toEqual({ default: "file:///personal", work: "file:///work" });
+    });
+
+    it("warns before removing the active profile discards the folder", async () => {
+      const stored = seedStore(twoProfiles());
+      await pickFolder();
+      fireEvent.click(screen.getByText("Remove active profile"));
+      expect(await screen.findByText("Discard unsaved folder?")).toBeTruthy();
+      expect(savePersistedOnly).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText("Discard folder"));
+      await screen.findByDisplayValue("file:///work");
+      expect(rootsById(stored())).toEqual({ work: "file:///work" });
+    });
+  });
+
   describe("vault tag reuse toggle", () => {
     it("renders on by default and reflects the persisted value", async () => {
       renderScreen();
