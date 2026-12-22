@@ -3,8 +3,9 @@
 Status: draft
 
 Roadmap item 7 (`crypto-js deprecated`, tracked in #237). **This plan proposes
-options for the owner to choose between; it is not a decision.** No dependency,
-lockfile or source change ships with it.
+options for the owner to choose between; it is not a decision.** No library has
+been chosen and no runtime source has changed. Phase 1 (tests) is done, and the
+unused `packages/shared` declarations are removed; see "Phased rollout".
 
 ## Summary
 
@@ -15,7 +16,7 @@ migration must be proven byte-compatible before anything is swapped.
 
 ## Verified facts (main at v0.12.1)
 
-crypto-js import sites:
+crypto-js import sites in runtime source (tests and the vector generator aside):
 
 | Site | Imports | Use |
 |---|---|---|
@@ -27,9 +28,8 @@ Consumers of `queueCrypto`: `apps/mobile/src/lib/queue.ts` (sealed
 drafts).
 
 Declarations: `apps/mobile/package.json:29` (`crypto-js`) and `:73`
-(`@types/crypto-js`); `packages/shared/package.json:23,26` declares both too,
-but **nothing under `packages/shared/src` imports crypto-js**, so the shared
-declaration is dead weight and can be dropped independently of the mobile work.
+(`@types/crypto-js`). `packages/shared` declared both too although nothing under
+`packages/shared/src` imported them; that declaration has been removed.
 
 ### The on-disk format that must keep working
 
@@ -154,15 +154,24 @@ All new tests live next to the modules (`queueCrypto.test.ts`,
 
 1. **Vectors and fixtures against crypto-js.** One PR, tests only (plus a
    generation script kept out of the shipped bundle). Proves the harness is
-   correct against the incumbent before anything changes.
+   correct against the incumbent before anything changes. **Done.**
+   - Vectors: `apps/mobile/src/lib/cryptoVectors.fixture.ts`, written by
+     `apps/mobile/scripts/gen-crypto-vectors.mjs`. Do not regenerate them to
+     make phase 2 pass.
+   - Tests: `queueCrypto.vectors.test.ts` and `mdcrmCapturePackage.test.ts`.
+   - Observed: crypto-js does not validate PKCS#7 padding or the block length.
+     With a valid MAC, a padding length of 0xff or a truncated ciphertext
+     decrypts to `""` instead of throwing. The tests accept either outcome, so
+     a stricter library passes.
+   - For phase 2: one vector starts with a byte order mark, which
+     `TextDecoder` strips unless `ignoreBOM` is set.
 2. **Swap behind the same module API.** One PR changing only the primitive
    calls inside `queueCrypto.ts` and `mdcrmCapturePackage.ts`. Phase-1 tests
    pass unmodified. Add the chosen library, verify Metro bundling, `mobile`
    and `mobile-android` CI, and bundle size.
 3. **Remove the dependency.** Drop `crypto-js` and `@types/crypto-js` from
-   `apps/mobile/package.json`, and the unused ones from
-   `packages/shared/package.json` (the shared removal has no code
-   dependency and may land earlier, on its own). Refresh the lockfile; update
+   `apps/mobile/package.json` (the `packages/shared` declarations are already
+   gone) and delete the vector generator. Refresh the lockfile; update
    `docs/CODEMAPS/dependencies.md` and the header comment in `queueCrypto.ts`
    that explains why crypto-js is used.
 
