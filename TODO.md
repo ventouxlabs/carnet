@@ -2,7 +2,7 @@
 
 Tracking deferred v0.3 scope and known issues.
 
-**Last reconciled against git history: 2026-12-15 (baseline `0b70b76`, main after #314; last release v0.12.1 `ff75b9a`).** This file had drifted before (see
+**Last reconciled against git history: 2026-12-23 (baseline `cc7c591`, main after #333; last release v0.12.2).** This file had drifted before (see
 prior reconciliation history in git blame) — items were listed as deferred after they had
 already shipped. When planning from it, re-verify anything you're about to act on (`git
 log --oneline --all | grep -i <topic>`, or look for the module it names); a stale
@@ -116,6 +116,36 @@ branches shipped (B2 folded via `visionModel`, gate passed 2026-07-12).
   `.claude/PRPs/plans/completed/self-hosted-sentry.plan.md` for why hosted crash reporting
   was rejected.
 
+## Before the next release (after v0.12.2)
+
+Merged 2026-12-23 on green CI and adversarial review, but not yet run on a phone:
+
+- [ ] **Queue encryption moved to `@noble`** (#333) — run the upgrade check in
+  `.claude/PRPs/plans/crypto-js-replacement.plan.md` ("What needs a device") first, on a
+  disposable install or with the queued data backed up: a key or decrypt failure makes
+  `drainQueue` delete the row (see the next section). Phase 3, removing `crypto-js`, belongs
+  in a later release than phase 2.
+- [ ] **Open screens refresh, and the queue retries while the app is open** (#332).
+- [ ] **Rich editor on tiptap 3.35.3** (#334, rebuilt bundle) in the real WebView: open, type,
+  Backspace after focus, task lists, images, save round-trip.
+- [ ] **Rich editor restore** (#329) in the real WebView: a plain `README.md` or `example.com`
+  in an untouched paragraph must stay plain text after an edited save.
+
+## Known defects from the 2026-12-23 reviews
+
+- [ ] **An unreadable queue key deletes queued captures.** `loadRows` (`queue.ts`) catches a
+  decrypt or key error and returns the row still sealed; `drainQueue` then fails to parse it
+  and removes it. A corrupt SecureStore key was reproduced; a transient SecureStore read
+  failure takes the same path by reading the code. Older than #333. It contradicts the comment
+  in `queueCrypto.ts` that failing loudly keeps rows recoverable.
+- [ ] **Short race when editing a day file as its entry drains** (#332). Tapping Edit between
+  the entry being written and the change signal starts from the raw text, so Save restores the
+  `carnet:pending` markers with no queue row left. "Finish AI cleanup" still works.
+- [ ] **No test notices if `App.tsx` stops passing `{ background: true }` to `drainQueue`.**
+  That flag keeps the retry timer from using up a capture's 10 attempts.
+- [ ] **Sanitizer: a fence that ends with its list item can leave a live inline query**, e.g.
+  a `- ` item opening a fence, then `foo` + fence, then `= y` + fence. Default prefixes, older than #328.
+
 ## Landed, pending on-device verification
 
 Implementation below is merged; unchecked entries track physical/platform acceptance,
@@ -136,7 +166,7 @@ acceptance gates have evidence.
   (`stripPendingMarkersForDisplay`, #310). **Unverified on device:** probe timing on a real
   packet-dropping network (the TEST-NET attempt did not reproduce a blackhole); the owner's own
   remote gateway (the phone has no OmniRoute base URL set); Syncthing carrying and Obsidian
-  rendering a pending entry. `CaptureScreen.tsx` is still over the 800-line norm (1,105 lines).
+  rendering a pending entry. `CaptureScreen.tsx` is still over the 800-line norm (904 lines after #330).
 - [ ] **Long retrospective citation labels** (PR #219, surrogate fix #306) — `citationLabel` in
   `lib/retrospective.ts` caps inline labels at 56 characters and removes terminal
   punctuation while preserving the full title/URI and unabbreviated Sources list. #306
@@ -462,11 +492,11 @@ Review round (independent code + security review, 2026-09-30):
   brought into scope) are now sealed with AES-256-CBC + encrypt-then-MAC (HMAC-SHA256,
   verified before decrypt), keyed from `expo-secure-store` (Android Keystore). Deviates
   from the original AES-GCM-via-`expo-crypto` sketch: `expo-crypto` ships no cipher at
-  all, only digests/random bytes — `crypto-js` supplies the cipher (no native AES-GCM
+  all, only digests/random bytes — `crypto-js` supplied the cipher (no native AES-GCM
   available), `expo-crypto` supplies entropy (Hermes exposes no `globalThis.crypto`).
-  `crypto-js` is deprecated upstream; the migration options (without breaking queued data)
-  are in `.claude/PRPs/plans/crypto-js-replacement.plan.md` (#304, `Status: draft` — a
-  proposal awaiting an owner decision, no code change).
+  Since #333 the cipher comes from `@noble/ciphers` and `@noble/hashes`, in the same
+  `carnet-q1` format; `crypto-js` remains only for tests until phase 3 of
+  `.claude/PRPs/plans/crypto-js-replacement.plan.md`.
 
 ## Deferred (carry-over from v0.1)
 
