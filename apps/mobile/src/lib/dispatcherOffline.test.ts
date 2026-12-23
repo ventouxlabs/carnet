@@ -100,6 +100,8 @@ describe("dispatcher offline pre-flight", () => {
     // Transient: neither permanent nor not-configured, so callers queue it.
     expect(isPermanentError(err)).toBe(false);
     expect(isNotConfiguredError(err)).toBe(false);
+    // Tells the queue's unattended retry that nothing was sent.
+    expect((err as { unreachable?: boolean }).unreachable).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -122,6 +124,15 @@ describe("dispatcher offline pre-flight", () => {
     const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("http://127.0.0.1:8080/v1/chat/completions");
     expect(result.markdown).toContain("fallback: relais");
+  });
+
+  it("does not call a request that was sent and then failed unreachable", async () => {
+    vi.mocked(isProviderReachable).mockResolvedValue(true);
+    fetchMock.mockRejectedValueOnce(new TypeError("Network request failed"));
+
+    const err = await enrichIdea("dropped mid-request").catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ status: 0, unreachable: false });
   });
 
   it("goes straight through when the primary is reachable", async () => {

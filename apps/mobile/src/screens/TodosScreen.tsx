@@ -22,6 +22,7 @@ import {
   type NoteIndex,
 } from "../lib/vault";
 import { refreshActiveVault } from "../lib/vaultRefreshService";
+import { useVaultIndexUpdates } from "../lib/useVaultDataChanges";
 import { readNote, updateChecklistItem } from "../lib/writer";
 import { countTodosByStatus, hasActiveTodoFilters, todoEmptyMessage, toggleSnackbarMessage } from "../lib/todoCopy";
 import { undoTodoToggle } from "../lib/todoUndo";
@@ -179,6 +180,17 @@ export default function TodosScreen({ navigation }: Props) {
     }, [loadAttempt]),
   );
 
+  // A foreground refresh or a queue drain that finishes while this screen is
+  // open. Held back while a tapped checkbox is still being written: until then
+  // the cache has the old state and would undo the tap on screen.
+  const { beginWrite } = useVaultIndexUpdates(
+    vaultContextRef,
+    useCallback((next: NoteIndex) => {
+      indexRef.current = next;
+      setIndex(next);
+    }, []),
+  );
+
   const saveView = useCallback((next: TodoViewPreferences) => {
     const context = renderedContext;
     if (!hydrated || !context || vaultContextRef.current !== context) return;
@@ -240,7 +252,7 @@ export default function TodosScreen({ navigation }: Props) {
     [navigation],
   );
 
-  const onToggle = useCallback(async (todo: AggregatedTodo) => {
+  const toggleTodo = useCallback(async (todo: AggregatedTodo) => {
     // The note write and its cache repair are one logical operation. Capture
     // the profile before the first await so a profile switch cannot put this
     // note's fresh metadata into the newly active vault's cache.
@@ -304,7 +316,16 @@ export default function TodosScreen({ navigation }: Props) {
     }
   }, [index]);
 
-  const onUndo = useCallback(async () => {
+  const onToggle = useCallback(async (todo: AggregatedTodo) => {
+    const endWrite = beginWrite();
+    try {
+      await toggleTodo(todo);
+    } finally {
+      endWrite();
+    }
+  }, [beginWrite, toggleTodo]);
+
+  const undoToggle = useCallback(async () => {
     const notice = toggleNotice;
     const context = vaultContextRef.current;
     setToggleNotice(null);
@@ -329,6 +350,15 @@ export default function TodosScreen({ navigation }: Props) {
       console.warn("[TodosScreen] cache sync failed after undo:", e);
     }
   }, [toggleNotice]);
+
+  const onUndo = useCallback(async () => {
+    const endWrite = beginWrite();
+    try {
+      await undoToggle();
+    } finally {
+      endWrite();
+    }
+  }, [beginWrite, undoToggle]);
 
   const renderItem = useCallback(
     ({ item }: { item: AggregatedTodo }) => (

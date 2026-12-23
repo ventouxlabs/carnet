@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // ── In-memory AsyncStorage mock ───────────────────────────────────────────────
 // Same pattern as storage.test.ts — the queue is now a JSON array under one key
@@ -139,6 +139,10 @@ vi.mock("./llmClient", () => ({
   isInsecureTransportError: vi.fn().mockReturnValue(false),
 }));
 
+// The pre-flight itself is real; only its probe is not. Unused unless a test
+// configures a remote provider (the default URL above is blank).
+vi.mock("./hostReachability", () => ({ isHostReachable: vi.fn(async () => true) }));
+
 // ── Mock writer ───────────────────────────────────────────────────────────────
 
 // The raw-first journal drain is covered end to end (real writer, in-memory fs)
@@ -202,8 +206,13 @@ import {
   getQueueDepth,
   drainQueue,
   listQueueRows,
+  MAX_AUTO_RETRY_ATTEMPTS,
 } from "./queue";
 import { getSettings } from "./settings";
+import { HttpError } from "./httpClient";
+import { isHostReachable } from "./hostReachability";
+import { MAX_UNATTENDED_SENDS } from "./queueBackoff";
+import { subscribeVaultDataChanges } from "./vaultDataChanges";
 
 /** Current persisted queue rows (parsed from the AsyncStorage mock). */
 function rows(): Row[] {
@@ -370,6 +379,149 @@ describe("drainQueue", () => {
     const row = rows()[0];
     expect(row.attempts).toBe(1);
     expect(row.last_error).toBe("network error");
+  });
+
+  describe("background retry pass", () => {
+    // Row ids are unique in the app and the backoff is keyed on them, so each
+    // test gets its own.
+    let run = 0;
+    const id = (name: string) => `${name}${run}`;
+    const two = () => {
+      run += 1;
+      seed([
+        { id: id("a"), mode: "idea", payload_json: JSON.stringify({ mode: "idea", text: "one" }), created_at: 100, attempts: 0, last_error: null },
+        { id: id("b"), mode: "idea", payload_json: JSON.stringify({ mode: "idea", text: "two" }), created_at: 200, attempts: 0, last_error: null },
+      ]);
+    };
+    const sent = async () => {
+      const { enrichIdea } = await import("./llmClient");
+      return vi.mocked(enrichIdea).mock.calls.map(([text]) => text);
+    };
+    /** Background passes at the retry timer's steady 120 s for `hours`. */
+    const stayOpen = async (hours: number) => {
+      for (let i = 0; i < hours * 30; i += 1) {
+        vi.setSystemTime(Date.now() + 120_000);
+        await drainQueue({ background: true });
+      }
+    };
+    const TIMEOUT = () => new HttpError("timed out after 20s", 0);
+    beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("a long offline spell sends nothing and costs nothing, then the captures finish", async () => {
+      // The real dispatcher and pre-flight, over a remote provider and no route.
+      const { enrichIdea } = await import("./llmClient");
+      vi.mocked(enrichIdea).mockReset().mockResolvedValue({ markdown: "# T\n", model: "t" });
+      const settings = await getSettings();
+      vi.mocked(getSettings).mockResolvedValue({
+        ...settings,
+        llmProviders: settings.llmProviders.map((p) =>
+          p.id === "omniroute" ? { ...p, baseUrl: "https://llm.example.com" } : p),
+      });
+      vi.mocked(isHostReachable).mockReset().mockResolvedValue(false);
+      two();
+      await stayOpen(12);
+      expect(await sent()).toEqual([]);
+      expect(isHostReachable).toHaveBeenCalledTimes(360); // one probe a pass, not one a row
+      expect(rows().map((r) => r.attempts)).toEqual([0, 0]);
+
+      vi.mocked(isHostReachable).mockResolvedValue(true);
+      await stayOpen(1 / 30);
+      expect(await sent()).toEqual(["one", "two"]);
+      expect(rows()).toEqual([]);
+      vi.mocked(getSettings).mockResolvedValue(settings);
+    });
+
+    it.each([
+      ["timing out", TIMEOUT],
+      ["answering 502", () => new HttpError("bad gateway", 502)],
+    ])("a first row that keeps %s does not block the row behind it", async (_name, error) => {
+      const { enrichIdea } = await import("./llmClient");
+      vi.mocked(enrichIdea).mockReset().mockImplementation(async (text) => {
+        if (text === "one") throw error();
+        return { markdown: "# Two\n", model: "t" };
+      });
+      two();
+      await drainQueue({ background: true });
+      expect(await sent()).toEqual(["one", "two"]);
+      expect(rows().map((r) => [r.id, r.attempts])).toEqual([[id("a"), 0]]);
+    });
+
+    it("re-sends a row that always times out a limited number of times, without failing it", async () => {
+      const { enrichIdea } = await import("./llmClient");
+      vi.mocked(enrichIdea).mockReset().mockRejectedValue(TIMEOUT());
+      two();
+      await stayOpen(24);
+      const calls = await sent();
+      expect(calls.filter((t) => t === "one")).toHaveLength(MAX_UNATTENDED_SENDS);
+      expect(calls.filter((t) => t === "two")).toHaveLength(MAX_UNATTENDED_SENDS);
+      expect(rows().map((r) => r.attempts)).toEqual([0, 0]);
+
+      // Still waiting, not failed: opening the app or Capture tries it again.
+      vi.mocked(enrichIdea).mockResolvedValue({ markdown: "# T\n", model: "t" });
+      await drainQueue();
+      expect(rows()).toEqual([]);
+    });
+
+    it.each([
+      ["an empty or malformed 200 reply", () => new HttpError("returned an empty or malformed response", 200)],
+      ["an HTML page instead of JSON", () => new SyntaxError("Unexpected token <")],
+      ["a failed vault write", () => new Error("write failed")],
+    ])("staying open through %s does not use up the captures' attempts", async (_name, error) => {
+      const { enrichIdea } = await import("./llmClient");
+      vi.mocked(enrichIdea).mockReset().mockImplementation(async () => { throw error(); });
+      two();
+      await stayOpen(24);
+      expect((await sent()).filter((t) => t === "one")).toHaveLength(MAX_UNATTENDED_SENDS);
+      expect(rows().map((r) => r.attempts)).toEqual([0, 0]);
+
+      vi.mocked(enrichIdea).mockResolvedValue({ markdown: "# T\n", model: "t" });
+      await drainQueue();
+      expect(rows()).toEqual([]);
+    });
+
+    it("a 4xx still fails the capture at once", async () => {
+      const { enrichIdea, isPermanentError } = await import("./llmClient");
+      vi.mocked(enrichIdea).mockReset().mockRejectedValue(new HttpError("bad key", 401));
+      vi.mocked(isPermanentError).mockReturnValue(true);
+      two();
+      await drainQueue({ background: true });
+      vi.mocked(isPermanentError).mockReturnValue(false);
+      expect(rows().map((r) => r.attempts)).toEqual([MAX_AUTO_RETRY_ATTEMPTS, MAX_AUTO_RETRY_ATTEMPTS]);
+    });
+  });
+
+  describe("telling open screens", () => {
+    it("announces an enqueue, and a pass once with the vaults it wrote to", async () => {
+      const { enrichIdea } = await import("./llmClient");
+      vi.mocked(enrichIdea).mockReset().mockResolvedValue({ markdown: "# T\n", model: "t" });
+      seed([]);
+      const seen = vi.fn();
+      const off = subscribeVaultDataChanges(seen);
+      const vaultContext = { profileId: "work", rootUri: "file:///work" };
+      await enqueue({ mode: "idea", text: "one", vaultContext });
+      expect(seen.mock.calls).toEqual([[{ vaults: [], queue: true }]]);
+      await enqueue({ mode: "idea", text: "two", vaultContext });
+      seen.mockClear();
+      await drainQueue();
+      expect(seen.mock.calls).toEqual([[{ vaults: [vaultContext, vaultContext], queue: true }]]);
+      // Nothing left to do, nothing to say — a listener cannot cause a loop.
+      await drainQueue();
+      expect(seen).toHaveBeenCalledTimes(1);
+      off();
+    });
+
+    it("stays quiet when a pass changed nothing", async () => {
+      const { enrichIdea } = await import("./llmClient");
+      vi.mocked(enrichIdea).mockReset().mockRejectedValue(new HttpError("no connection", 0));
+      seed([]);
+      await enqueue({ mode: "idea", text: "one" });
+      const seen = vi.fn();
+      const off = subscribeVaultDataChanges(seen);
+      await drainQueue({ background: true });
+      expect(seen).not.toHaveBeenCalled();
+      off();
+    });
   });
 
   it("leaves rows untouched (no attempts burned) when OmniRoute is not configured", async () => {
@@ -644,7 +796,7 @@ describe("drainQueue", () => {
       await drainQueue();
 
       expect(vi.mocked(enrichPendingJournalEntry)).toHaveBeenCalledWith(
-        { date: "2026-12-03", id: "k3x9a-q7w2" },
+        { date: "2026-12-03", id: "k3x9a-q7w2", shouldApply: expect.any(Function) },
         expect.objectContaining({ profileId: expect.any(String) }),
       );
       expect(vi.mocked(appendJournal)).not.toHaveBeenCalled();

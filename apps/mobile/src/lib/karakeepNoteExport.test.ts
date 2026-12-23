@@ -36,6 +36,7 @@ import {
   deriveKarakeepExportFields,
   exportNoteToKarakeep,
 } from "./karakeepNoteExport";
+import { watchJournalHold } from "./journalEntryHold";
 import { updateNote } from "./writer";
 import {
   attachTags,
@@ -380,5 +381,21 @@ describe("exportNoteToKarakeep — legacy embed-first notes", () => {
     expect(out.nextBody).toBe(
       "---\ncreated: 2026-01-01T00:00:00.000Z\nkarakeepId: bm_n\n---\n# Hi\n\n![](../Photos/a.jpg)\n\nText.\n",
     );
+  });
+});
+
+describe("holding raw Journal entries during an export", () => {
+  it.each([["Journal", true], ["Ideas", false]])("%s: held while sending = %s, released on failure", async (dir, held) => {
+    let duringSend: boolean | undefined;
+    mockCreate.mockImplementationOnce(async () => {
+      duringSend = watchJournalHold() === null;
+      throw new Error("down");
+    });
+    const outcome = await exportNoteToKarakeep({
+      body: "# Day\n\nwords\n", filepath: `file:///v/${dir}/2026-12-03.md`, entryTitle: "Day",
+    });
+    expect(outcome.kind).toBe("failed");
+    expect(duringSend).toBe(held);
+    expect(watchJournalHold()).not.toBeNull();
   });
 });

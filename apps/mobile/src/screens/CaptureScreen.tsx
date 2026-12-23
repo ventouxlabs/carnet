@@ -47,6 +47,7 @@ import { clearDraft } from "../lib/captureDraft";
 import { enqueue, getQueueDepth, type QueuePayload } from "../lib/queue";
 import { upsertNoteInIndex } from "../lib/vault";
 import { bookkeepConfirmedCapture } from "../lib/captureSavedBookkeeping";
+import { useJournalEntryHold } from "../lib/journalEntryHold";
 import { useCaptureForm } from "../lib/useCaptureForm";
 import { useCaptureLeave } from "../lib/useCaptureLeave";
 import { useKnownTags } from "../lib/useKnownTags";
@@ -312,6 +313,7 @@ export default function CaptureScreen({ route, navigation }: Props) {
     attemptVaultContextRef, recordCaptureRef, rawCreatedAtRef, persistAttachments,
     clearStagedAttachmentsAndMeta, clearStagedMeta, finishSaveFirst,
   });
+  useJournalEntryHold(mode === "journal" && (phase === "submitting" || editingJournal !== null));
 
   /** Re-run enrichment on the already-saved raw note from the saved screen.
    * Re-reads the mtime as a fresh guard baseline (the note may have synced). */

@@ -35,16 +35,21 @@ export class HttpError extends Error {
    * fallback chain (dispatcher.ts `shouldRetryWithFallback`), and an insecure
    * primary must still be allowed to fall back to a working secondary. */
   readonly insecureTransport: boolean;
+  /** True when a pre-flight found no route to the server, so the request was
+   * never sent. Any other status-0 failure (a timeout above all) may have been
+   * received — and, for a model call, billed. */
+  readonly unreachable: boolean;
   constructor(
     message: string,
     status: number,
-    opts?: { notConfigured?: boolean; insecureTransport?: boolean },
+    opts?: { notConfigured?: boolean; insecureTransport?: boolean; unreachable?: boolean },
   ) {
     super(message);
     this.name = "HttpError";
     this.status = status;
     this.notConfigured = opts?.notConfigured ?? false;
     this.insecureTransport = opts?.insecureTransport ?? false;
+    this.unreachable = opts?.unreachable ?? false;
   }
 }
 

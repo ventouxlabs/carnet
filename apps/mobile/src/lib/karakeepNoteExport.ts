@@ -23,6 +23,8 @@ import {
   upsertFrontmatterField,
 } from "./frontmatter";
 import { repairEmbedsAboveFrontmatter } from "./legacyEmbedRepair";
+import { holdJournalEntries } from "./journalEntryHold";
+import { subdirForUri } from "./noteSubdirs";
 import { updateNote } from "./writer";
 import {
   attachTags,
@@ -142,6 +144,10 @@ export async function exportNoteToKarakeep(input: {
   /** Route/queue root frozen with the note; attachments must never resolve via a later active profile. */
   rootOverride?: Root;
 }): Promise<KarakeepExportOutcome> {
+  // The whole file is written back from `body` after the network calls: a raw
+  // Journal entry the queue finished in between would be undone for good.
+  const release =
+    subdirForUri(input.filepath) === "Journal" ? holdJournalEntries() : undefined;
   try {
     const { title, tags, createdAt, header, noteBody, existingId } =
       deriveKarakeepExportFields(input.body, input.filepath, input.entryTitle);
@@ -231,5 +237,7 @@ export async function exportNoteToKarakeep(input: {
       e instanceof KarakeepError && e.status === 0 && !e.notConfigured;
     console.warn("[RecentDetail] Karakeep export failed:", reason);
     return { kind: "failed", reason, unreachable };
+  } finally {
+    release?.();
   }
 }

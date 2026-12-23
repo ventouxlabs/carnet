@@ -7,6 +7,7 @@
  *   - Success → write file to disk + remove row
  *   - 4xx (permanent failure) → mark as failed, stop auto-retrying
  *   - Network error / 5xx → leave in queue, retry next drain
+ * While the app stays open, queueRetry.ts re-runs the drain on a backoff timer.
  *
  * The API key is NOT stored in the queue — it is read fresh from SecureStore
  * on each drain pass. Only the raw user input is persisted.
@@ -55,9 +56,13 @@ import {
 } from "./writer";
 import { mergeUserTags } from "./tags";
 import { applyEnrichedPerson, RAW_NOTE_MARKER_FIELDS } from "./personInPlace";
+import { watchJournalHold } from "./journalEntryHold";
 import { enrichPendingJournalEntry } from "./journalRawEntry";
 import { upsertFrontmatterField } from "./frontmatter";
-import { invalidateNoteIndex } from "./vault";
+import { HttpError } from "./httpClient";
+import { createQueueBackoff } from "./queueBackoff";
+import { invalidateNoteIndex, upsertNoteInIndex } from "./vault";
+import { publishVaultDataChange } from "./vaultDataChanges";
 import { getSettings } from "./settings";
 import { captureVaultContext, isVaultContext, type VaultContext } from "./vaultContext";
 import { resolveContextRoot, type Root } from "./vaultRoot";
@@ -185,6 +190,9 @@ const PERMANENT_FAILURE_ATTEMPTS = MAX_AUTO_RETRY_ATTEMPTS;
  * the same rows and both try to write — double-write to disk + double-charge
  * OmniRoute. */
 let _draining = false;
+
+/** Limits what the unattended retry may re-send. See queueBackoff.ts. */
+const backoff = createQueueBackoff();
 
 // ── AsyncStorage-backed storage ──────────────────────────────────────────
 // The queue is a JSON array of QueueRow under QUEUE_KEY. Mirrors storage.ts's
@@ -340,6 +348,7 @@ export async function enqueue(payload: QueuePayload): Promise<void> {
     });
     await saveRows(rows);
   });
+  publishVaultDataChange({ vaults: [], queue: true });
   // Light haptic so the user feels the offline queue accept the capture.
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 }
@@ -365,29 +374,58 @@ function legacyQueueContext(settings: Awaited<ReturnType<typeof getSettings>>): 
  * Single-flight: parallel callers are a no-op once one drain is in flight.
  * Errors are classified — 4xx from OmniRoute marks the row as permanent
  * failure (won't auto-retry), network/5xx increments attempts normally.
+ *
+ * `background` marks the unattended retry (queueRetry.ts). It repeats on a
+ * timer, so an outage must not use up the attempts of captures that are fine:
+ *   - Provider known to be unreachable (pre-flight, nothing sent) → end the pass;
+ *     it costs the row nothing and the rows behind it would meet the same answer.
+ *   - Any other failure except a 4xx (timeout, 5xx, malformed reply, failed
+ *     vault write) → the row waits longer before its next unattended send, up to
+ *     a limit (queueBackoff.ts), and the pass goes on: a capture that always
+ *     fails must not hold up the ones behind it.
+ *
+ * Any pass leaves a raw Journal entry alone while a screen is working on it
+ * (journalEntryHold.ts); the row stays queued.
+ *
+ * Open screens are told once, after the pass, if it changed anything — and
+ * straight away for each raw Journal entry finished in its day file.
  */
-export async function drainQueue(): Promise<void> {
+export async function drainQueue(opts: { background?: boolean } = {}): Promise<void> {
   if (_draining) return;
   _draining = true;
+  let changed = false;
+  const vaults: VaultContext[] = [];
   try {
     const rows = (await loadRows())
       .filter((r) => r.attempts < MAX_AUTO_RETRY_ATTEMPTS)
       .sort((a, b) => a.created_at - b.created_at);
 
     for (const row of rows) {
+      if (opts.background && !backoff.isDue(row.id)) continue;
       let payload: QueuePayload;
       try {
         payload = JSON.parse(row.payload_json) as QueuePayload;
       } catch {
         // Corrupt row — remove it
         await removeRow(row.id);
+        changed = true;
         continue;
       }
 
       try {
-        await processRow(payload);
+        const drained = await processRow(payload);
+        if (drained === null) continue;
         // Success: remove from queue
         await removeRow(row.id);
+        backoff.forget(row.id);
+        changed = true;
+        vaults.push(drained.vaultContext);
+        await indexDrainedNote(drained);
+        // The rest of the pass can take minutes. A day file on screen has to show
+        // this entry now: an edit begun on the old text would undo it on Save.
+        if (payload.mode === "journal" && payload.pendingEntryId) {
+          publishVaultDataChange({ vaults: [drained.vaultContext], queue: true });
+        }
       } catch (e: unknown) {
         // Blank OmniRoute URL: every remaining row would fail identically.
         // Stop the pass and leave all rows intact — do NOT burn retry attempts
@@ -399,6 +437,11 @@ export async function drainQueue(): Promise<void> {
         // change that until Settings do, so it takes the same break rather
         // than burning attempts down to a permanent failure.
         if (isNotConfiguredError(e) || isInsecureTransportError(e)) break;
+        if (opts.background && !isPermanentError(e)) {
+          if (e instanceof HttpError && e.unreachable) break;
+          backoff.recordFailure(row.id);
+          continue;
+        }
         const raw = e instanceof Error ? e.message : String(e);
         const msg = sanitizeError(raw);
         // 4xx → mark as permanent failure immediately. Retrying a 401 ten
@@ -406,11 +449,38 @@ export async function drainQueue(): Promise<void> {
         // The attempts increment is computed inside the lock from the current
         // row, not this drain's snapshot.
         await bumpAttempts(row.id, isPermanentError(e), msg);
+        changed = true;
       }
     }
   } finally {
     _draining = false;
+    if (changed) publishVaultDataChange({ vaults, queue: true });
   }
+}
+
+/** What one processed row left behind. `filepath` is null when nothing was
+ * written (the note or entry it was for is gone, or has moved on). */
+interface DrainedRow {
+  vaultContext: VaultContext;
+  root: Root;
+  filepath: string | null;
+}
+
+/** Put the drained note's fresh title/tags/status in its vault's cached index.
+ * An upsert, not an invalidation: a vault refresh usually runs at the same time
+ * (both start on foreground) and would otherwise cache the pre-drain note it had
+ * already read, and dropping the cache would cost the next screen a full scan.
+ * Best-effort: the capture is already safe on disk. */
+async function indexDrainedNote({ vaultContext, root, filepath }: DrainedRow): Promise<void> {
+  if (!filepath) return;
+  const { profileId } = vaultContext;
+  try {
+    const markdown = await readNote(filepath);
+    if (await upsertNoteInIndex(filepath, markdown, profileId, root)) return;
+  } catch {
+    // Fall through: an index that may be wrong is worse than a rebuild.
+  }
+  await invalidateNoteIndex(profileId, root).catch(() => undefined);
 }
 
 /** Drain an Idea or Note row. One body for both on purpose: the compose order
@@ -420,7 +490,7 @@ async function drainSaveFirstText(
   payload: IdeaPayload | NotePayload,
   vaultContext: VaultContext,
   root: Root,
-): Promise<void> {
+): Promise<string> {
   const enrich = payload.mode === "note" ? enrichNote : enrichIdea;
   const result = await enrich(payload.text, { vaultContext });
   // Binaries were already written to disk at enqueue; fold their rel-paths
@@ -441,16 +511,17 @@ async function drainSaveFirstText(
       payload.baselineMtime ?? null,
       payload.baselineContent ?? null,
     );
-    return;
+    return payload.filepath;
   }
   const title = deriveTitle(result.markdown);
   const slug = slugify(title) || "untitled";
   const write = payload.mode === "note" ? writeNote : writeIdea;
-  await write(slug, md, root);
+  return (await write(slug, md, root)).filepath;
 }
 
-/** Process a single queued payload: enrich + write to disk. */
-async function processRow(payload: QueuePayload): Promise<void> {
+/** Process a single queued payload: enrich + write to disk. Null when it was
+ * left for a later pass because Journal entries are held. */
+async function processRow(payload: QueuePayload): Promise<DrainedRow | null> {
   // Legacy rows have no context. Their pre-profile settings root is normalized
   // to the default registration, not reinterpreted as whichever profile the
   // user selected after upgrading.
@@ -458,17 +529,22 @@ async function processRow(payload: QueuePayload): Promise<void> {
     ? payload.vaultContext
     : legacyQueueContext(await getSettings());
   const root = resolveContextRoot(vaultContext);
+  let filepath: string | null = null;
   if (payload.mode === "idea" || payload.mode === "note") {
-    await drainSaveFirstText(payload, vaultContext, root);
+    filepath = await drainSaveFirstText(payload, vaultContext, root);
   } else if (payload.mode === "journal" && payload.pendingEntryId) {
     // Raw-first: enrich the entry already in the day file. The typed model
     // error propagates (drainQueue classifies the row from it); `missing` and
     // `empty` are terminal, not failures — a thrown error would burn retry
     // attempts on a row that can never succeed.
-    await enrichPendingJournalEntry(
-      { date: payload.date, id: payload.pendingEntryId },
+    const shouldApply = watchJournalHold();
+    if (!shouldApply) return null;
+    const outcome = await enrichPendingJournalEntry(
+      { date: payload.date, id: payload.pendingEntryId, shouldApply },
       vaultContext,
     );
+    if (outcome.kind === "cancelled") return null;
+    if (outcome.kind === "updated") filepath = outcome.filepath;
   } else if (payload.mode === "journal") {
     const result = await enrichJournal(
       { transcript: payload.transcript, notes: payload.notes },
@@ -483,7 +559,7 @@ async function processRow(payload: QueuePayload): Promise<void> {
       ),
       payload.places ?? [],
     );
-    await appendJournal(payload.date, md, root);
+    ({ filepath } = await appendJournal(payload.date, md, root));
   } else if (payload.mode === "person" && payload.filepath) {
     // Raw-first: enrich the note already on disk, in place and guarded. A
     // conflict (the note was edited meanwhile) still counts as processed — the
@@ -496,7 +572,7 @@ async function processRow(payload: QueuePayload): Promise<void> {
     // mtime baseline relies on that guard alone).
     if (payload.baselineContent != null) {
       const current = await readNote(payload.filepath).catch(() => null);
-      if (current !== payload.baselineContent) return;
+      if (current !== payload.baselineContent) return { vaultContext, root, filepath };
     }
     // The model call stays HERE (not inside enrichPersonInPlace) so a failure
     // keeps its type — drainQueue classifies a row as permanent or not-configured
@@ -518,18 +594,19 @@ async function processRow(payload: QueuePayload): Promise<void> {
       },
       result.markdown,
     );
+    filepath = payload.filepath;
   } else if (payload.mode === "person") {
     const result = await enrichPerson(
       { ocrResult: payload.ocrResult, context: payload.context },
       { vaultContext },
     );
     // Extract name — pass empty strings to writePerson so it falls back to markdown
-    await writePerson(
+    ({ filepath } = await writePerson(
       "",
       "",
       injectLocation(mergeUserTags(result.markdown, payload.tags), payload.location),
       root,
-    );
+    ));
   } else {
     // A row this build can't route (e.g. written by a newer build, then the
     // app was downgraded). Throwing keeps it in the queue — it burns attempts
@@ -540,9 +617,7 @@ async function processRow(payload: QueuePayload): Promise<void> {
       `Unsupported queued capture mode: ${String((unhandled as { mode?: unknown }).mode)}`,
     );
   }
-  // A drained capture adds tags to the vault — drop the stale index cache so the
-  // browser + autocomplete rebuild. Best-effort; never fail the drain on this.
-  void invalidateNoteIndex(vaultContext.profileId).catch(() => undefined);
+  return { vaultContext, root, filepath };
 }
 
 /**

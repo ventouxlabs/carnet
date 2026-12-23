@@ -11,6 +11,7 @@ vi.mock("./vaultRoot", () => ({ resolveContextRoot }));
 vi.mock("./settings", () => ({ getSettings: vi.fn() }));
 
 import { refreshActiveVault } from "./vaultRefreshService";
+import { subscribeVaultDataChanges } from "./vaultDataChanges";
 
 describe("refreshActiveVault", () => {
   beforeEach(() => {
@@ -58,4 +59,21 @@ it("does not share an old folder's delayed scan with its replacement", async () 
   finishA();
   await pendingA;
   expect(loadCachedNoteIndex).toHaveBeenLastCalledWith("inflight", { uri: "file:///a", fs: {} });
+});
+
+it("announces a finished scan once, not a throttled, joined or failed one", async () => {
+  vi.clearAllMocks();
+  resolveContextRoot.mockImplementation((context) => ({ uri: context.rootUri, fs: {} }));
+  const seen = vi.fn();
+  const off = subscribeVaultDataChanges(seen);
+  const vault = { profileId: "announce", rootUri: "file:///a" };
+  await Promise.all([refreshActiveVault(vault), refreshActiveVault(vault)]);
+  await refreshActiveVault(vault);
+  expect(refreshNoteIndex).toHaveBeenCalledTimes(1);
+  expect(seen.mock.calls).toEqual([[{ vaults: [vault], queue: false }]]);
+
+  refreshNoteIndex.mockRejectedValueOnce(new Error("io"));
+  await refreshActiveVault({ ...vault, rootUri: "file:///broken" });
+  expect(seen).toHaveBeenCalledTimes(1);
+  off();
 });

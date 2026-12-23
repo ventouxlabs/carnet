@@ -254,6 +254,7 @@ async function withFallbackChain<T>(
       throw new LlmClientError(
         `${primaryConfig.label} network error — no connection`,
         0,
+        { unreachable: true },
       );
     }
     const result = await call(primaryConfig);
