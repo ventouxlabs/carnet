@@ -171,7 +171,8 @@ in AsyncStorage under a JSON tuple of profile id and root URI. The note index ca
 `noteIndexKey()` in `lib/vaultStorageKeys.ts` (`carnet:noteindex:v3:<profile>:<encoded-root>`).
 Per-profile/root mutation revisions preserve writes made during scans, and
 `lib/vaultRefreshCoordinator.ts` coalesces concurrent refreshes, tracks status, and
-throttles successful refreshes for 30 seconds. Home's explicit scan also reports
+throttles successful refreshes for 30 seconds. The explicit scan in Settings
+(`components/SafTailReviewSection.tsx`) also reports
 possible SAF stale tails through `lib/safTailDetector.ts`; candidates are metadata-only
 and require manual review.
 

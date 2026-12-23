@@ -38,6 +38,7 @@ import { getSettings } from "./settings";
 import { captureVaultContext } from "./vaultContext";
 import { noteIndexKey } from "./vaultStorageKeys";
 import { DEFAULT_VAULT_PROFILE_ID, normaliseVaultProfileState } from "./vaultProfiles";
+import { plainExcerpt } from "./noteExcerpt";
 import { hasPossibleSafStaleTail } from "./safTailDetector";
 
 /** One AsyncStorage blob holding per-note metadata for browse + search; the tag
@@ -141,7 +142,7 @@ export interface NoteIndexEntry {
   tags: string[];
   /** Capture mode inferred from the subdir. */
   mode: CaptureMode;
-  /** First ~200 chars of the stripped body (EXCERPT_MAX), whitespace-collapsed. */
+  /** First ~200 chars of the note's prose as plain text (lib/noteExcerpt.ts). */
   excerpt: string;
   /** Frontmatter `status` when present (e.g. "pending-enrich" on a save-first
    * raw note awaiting enrichment) — drives the per-note sync badge. Optional
@@ -231,17 +232,9 @@ function subdirForMode(mode: CaptureMode): NoteSubdir {
   return "Ideas";
 }
 
-/** First ~EXCERPT_MAX chars of the stripped body, with a leading H1 dropped
- * (it duplicates the title), image/file embed syntax removed (a note that
- * STARTS with a photo otherwise shows raw `![](../Photos/…)` markdown as its
- * card excerpt), and whitespace collapsed to single spaces. */
+/** Card preview for a note: plain prose without frontmatter or Markdown syntax. */
 function makeExcerpt(markdown: string): string {
-  const body = stripPendingMarkersForDisplay(stripFrontmatter(markdown))
-    .replace(/^\s*#\s+.*(?:\n|$)/, "")
-    // Image embeds (`![alt](target)`) vanish; plain links keep their label.
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
-  return body.replace(/\s+/g, " ").trim().slice(0, EXCERPT_MAX);
+  return plainExcerpt(stripPendingMarkersForDisplay(stripFrontmatter(markdown)), EXCERPT_MAX);
 }
 
 /** Build a note index row from a note's ref + markdown. */

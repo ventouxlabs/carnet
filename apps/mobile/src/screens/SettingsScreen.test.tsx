@@ -22,7 +22,7 @@
 // these tests exercise the actual switch/add/delete/health-check flows
 // end-to-end, not a stub.
 //
-// Native-module-heavy children (DiagnosticsSection, VoiceSetupCheck) are
+// Native-module-heavy children (DiagnosticsSection, SafTailReviewSection, VoiceSetupCheck) are
 // stubbed out — they have their own dedicated tests and pull in
 // AsyncStorage/expo-clipboard/on-device STT probes that are irrelevant here.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -159,6 +159,10 @@ vi.mock("../lib/captureNotification", () => ({
 
 vi.mock("../components/DiagnosticsSection", () => ({
   DiagnosticsSection: () => null,
+}));
+
+vi.mock("../components/SafTailReviewSection", () => ({
+  SafTailReviewSection: () => null,
 }));
 
 vi.mock("../components/SettingsTransferSection", () => ({

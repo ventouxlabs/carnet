@@ -54,6 +54,7 @@ import { folderAfterProfileChange, hasPendingFolder } from "../lib/pendingCaptur
 import { DiscardFolderDialog } from "../components/DiscardFolderDialog";
 import { PromptOverridesSection } from "../components/PromptOverridesSection";
 import { DiagnosticsSection } from "../components/DiagnosticsSection";
+import { SafTailReviewSection } from "../components/SafTailReviewSection";
 import { SettingsTransferSection } from "../components/SettingsTransferSection";
 import { LlmProviderSection } from "../components/LlmProviderSection";
 import { caretProps, spacing, useCarnetTheme } from "../lib/theme";
@@ -841,6 +842,8 @@ export default function SettingsScreen() {
       />
 
       <DiagnosticsSection />
+
+      <SafTailReviewSection />
 
       <Button mode="contained" onPress={save} style={styles.save}>
         Save
