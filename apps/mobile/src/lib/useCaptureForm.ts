@@ -27,7 +27,8 @@ function withLateDraft(stored: string, typed: string): string {
   return typed.trim().length === 0 ? stored : `${stored}\n\n${typed}`;
 }
 
-export function useCaptureForm(mode: CaptureMode, phase: CapturePhase) {
+/** `editingSaved`: the form holds a note or entry that is already in the vault. */
+export function useCaptureForm(mode: CaptureMode, phase: CapturePhase, editingSaved = false) {
   const [text, setText] = useState("");
   const [transcript, setTranscript] = useState("");
   const [ocrText, setOcrText] = useState("");
@@ -101,9 +102,10 @@ export function useCaptureForm(mode: CaptureMode, phase: CapturePhase) {
     };
   }, [mode]);
 
-  // Only while typing: a draft must not land in a form that is being submitted.
+  // Only while typing a new capture: a draft must not land in a form that is being
+  // submitted, nor in a saved note being edited. It then waits for the next visit.
   useEffect(() => {
-    if (!draftLocked || phase !== "input") return;
+    if (!draftLocked || phase !== "input" || editingSaved) return;
     let done = false;
     const timer = setInterval(() => {
       void loadDraft(mode, draftProfileId).then((draft) => {
@@ -123,7 +125,7 @@ export function useCaptureForm(mode: CaptureMode, phase: CapturePhase) {
       done = true;
       clearInterval(timer);
     };
-  }, [draftLocked, draftProfileId, mode, phase]);
+  }, [draftLocked, draftProfileId, editingSaved, mode, phase]);
 
   useEffect(() => {
     if (!draftLoaded || phase !== "input") return;

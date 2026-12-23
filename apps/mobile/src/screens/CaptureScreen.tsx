@@ -37,7 +37,7 @@ import {
 import { buildSaveFirstRetryPayload, isSaveFirstTextMode, usesSaveFirst } from "../lib/saveFirstRouting";
 import { classifyCaptureError } from "../lib/captureErrorDecision";
 import { planSaveFirstOutcome } from "../lib/saveFirstOutcome";
-import { useRawEntryFlows } from "../lib/useRawEntryFlows";
+import { useRawEntryFlows, type EditingJournalEntry } from "../lib/useRawEntryFlows";
 import { mergeAttachmentRefs } from "../lib/captureAttachmentMerge";
 import { chainHistoryWrite } from "../lib/captureHistory";
 import { localId, todayLocal } from "../lib/captureLocalIds";
@@ -166,13 +166,15 @@ export default function CaptureScreen({ route, navigation }: Props) {
   // resubmit must overwrite that exact path — writeRawIdea would derive a fresh
   // slug from the edited text and leave the original orphaned as a duplicate.
   const [editingFilepath, setEditingFilepath] = useState<string | null>(null);
+  // The same for a Journal entry already in its day file.
+  const [editingJournal, setEditingJournal] = useState<EditingJournalEntry | null>(null);
 
   // Hook order matters: these keep their effects in the order they ran inline
   // (draft restore, autosave, queue drain, tag load, leave guard).
   const {
     text, setText, transcript, setTranscript, ocrText, setOcrText,
     previewBeforeSave, llmBackend, providerLabel, draftProfileId,
-  } = useCaptureForm(mode, phase);
+  } = useCaptureForm(mode, phase, editingFilepath !== null || editingJournal !== null);
   const { queueDepth, setQueueDepth } = useQueueDepth();
   const knownTags = useKnownTags(navigation);
   const {
@@ -296,8 +298,6 @@ export default function CaptureScreen({ route, navigation }: Props) {
 
   // The offline Person / Journal flows — see lib/useRawEntryFlows.ts.
   const {
-    editingJournal,
-    setEditingJournal,
     savePersonOffline,
     resubmitPersonEdit,
     saveJournalOffline,
@@ -309,7 +309,8 @@ export default function CaptureScreen({ route, navigation }: Props) {
     mode, text, setText, ocrText, setOcrText, transcript, setTranscript, tags, setTags,
     location, setLocation, places, setPlaces, setPhase, setError, setDegradedReason,
     setEnrichNotice, setEnrichPending, setSavedFilepath, setQueueDepth, savedFilepath,
-    editingFilepath, setEditingFilepath, providerLabel, draftProfileId, submitGenerationRef,
+    editingFilepath, setEditingFilepath, setEditingJournal, providerLabel,
+    draftProfileId, submitGenerationRef,
     attemptVaultContextRef, recordCaptureRef, rawCreatedAtRef, persistAttachments,
     clearStagedAttachmentsAndMeta, clearStagedMeta, finishSaveFirst,
   });

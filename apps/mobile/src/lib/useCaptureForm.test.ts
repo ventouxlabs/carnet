@@ -111,10 +111,39 @@ describe("useCaptureForm", () => {
     it("keeps both the stored words and those typed meanwhile", async () => {
       const { result } = render();
       await advance(100);
-      act(() => result.current.setText("new words"));
-      vi.mocked(loadDraft).mockResolvedValue(STORED);
+      act(() => {
+        result.current.setText("new words");
+        result.current.setTranscript("new speech");
+        result.current.setOcrText("new card");
+      });
+      vi.mocked(loadDraft).mockResolvedValue({
+        text: "old words",
+        transcript: "old speech",
+        ocrText: "old card",
+        savedAt: 1,
+      });
       await advance(2000);
       expect(result.current.text).toBe("old words\n\nnew words");
+      expect(result.current.transcript).toBe("old speech\n\nnew speech");
+      expect(result.current.ocrText).toBe("old card\n\nnew card");
+    });
+
+    it("does not put it into a saved note that is being edited", async () => {
+      const { result, rerender } = renderHook(
+        (editingSaved: boolean) => useCaptureForm("idea", "input", editingSaved),
+        { initialProps: true },
+      );
+      await advance(100);
+      act(() => result.current.setText("saved note"));
+      vi.mocked(loadDraft).mockResolvedValue(STORED);
+      await advance(5000);
+      expect(result.current.text).toBe("saved note");
+      expect(saveDraft).not.toHaveBeenCalled();
+      expect(releaseDraft).not.toHaveBeenCalled();
+      // A new capture again: now it may come back.
+      rerender(false);
+      await advance(2000);
+      expect(result.current.text).toBe("old words\n\nsaved note");
     });
 
     it("does not put it into a form that is being submitted", async () => {

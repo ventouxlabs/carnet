@@ -1,4 +1,4 @@
-import { useState, type Ref } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { Keyboard, StyleSheet, View } from "react-native";
 import { Button, HelperText, TextInput } from "react-native-paper";
 
@@ -136,6 +136,12 @@ function PersonInput({
   const theme = useCarnetTheme();
   const [scannerVisible, setScannerVisible] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
+  // The scanner keeps the callback from when the scan was confirmed, and reading
+  // a card takes seconds: append to the text as it is by then.
+  const ocrTextRef = useRef(ocrText);
+  useEffect(() => {
+    ocrTextRef.current = ocrText;
+  }, [ocrText]);
 
   const open = async () => {
     setHint(null);
@@ -192,7 +198,8 @@ function PersonInput({
       <CardScannerModal
         visible={scannerVisible}
         onResult={({ text, ocr }) => {
-          if (text) onOcrChange(ocrText ? `${ocrText}\n${text}`.trim() : text);
+          const current = ocrTextRef.current;
+          if (text) onOcrChange(current ? `${current}\n${text}`.trim() : text);
           // Restores the specific PR #29 diagnostic: a blank provider URL or
           // vision model now says so (and says the image survived), instead of
           // the generic "scan again to retry" that could never work.
