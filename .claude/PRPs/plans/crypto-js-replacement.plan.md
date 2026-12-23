@@ -1,11 +1,15 @@
 # Plan: Replace crypto-js without breaking queued data
 
-Status: draft
+Status: in-progress
 
-Roadmap item 7 (`crypto-js deprecated`, tracked in #237). **This plan proposes
-options for the owner to choose between; it is not a decision.** No library has
-been chosen and no runtime source has changed. Phase 1 (tests) is done, and the
-unused `packages/shared` declarations are removed; see "Phased rollout".
+Roadmap item 7 (`crypto-js deprecated`, tracked in #237).
+
+**Owner's decision, 2026-12-22:** option A (`@noble/ciphers` and
+`@noble/hashes`, with randomness still from `expo-crypto`) under Strategy 1
+(same `carnet-q1` envelope, key derivation and construction). Phases 1 and 2
+are implemented; phase 2's device upgrade check is still open. Phase 3 has not
+started. The sections below up to "Phased rollout" are the proposal as decided
+on, so their "today" is crypto-js.
 
 ## Summary
 
@@ -165,15 +169,27 @@ All new tests live next to the modules (`queueCrypto.test.ts`,
      a stricter library passes.
    - For phase 2: one vector starts with a byte order mark, which
      `TextDecoder` strips unless `ignoreBOM` is set.
-2. **Swap behind the same module API.** One PR changing only the primitive
+2. **Swap behind the same module API.** **Implemented; the device upgrade check
+   under "What needs a device" is still open.** One PR changing only the primitive
    calls inside `queueCrypto.ts` and `mdcrmCapturePackage.ts`. Phase-1 tests
    pass unmodified. Add the chosen library, verify Metro bundling, `mobile`
    and `mobile-android` CI, and bundle size.
+   - Base64 and UTF-8 conversion live in `apps/mobile/src/lib/byteEncoding.ts`.
+     Its base64 decoder accepts only the canonical spelling. UTF-8 goes through
+     the engine's URI functions, as in crypto-js, not `TextDecoder`.
+   - Bad padding or a partial block behind a valid MAC now throws, where
+     crypto-js yielded `""`. The queue and drafts treat both the same way.
+   - `queueCrypto.interop.test.ts` checks both directions against crypto-js on
+     random inputs.
+   - Android bundle (Hermes bytecode, both libraries installed): 6,365,984 to
+     6,440,392 bytes, +74 kB or 1.2 %. Metro does not tree-shake, so all of
+     `aes.js` ships.
 3. **Remove the dependency.** Drop `crypto-js` and `@types/crypto-js` from
    `apps/mobile/package.json` (the `packages/shared` declarations are already
-   gone) and delete the vector generator. Refresh the lockfile; update
-   `docs/CODEMAPS/dependencies.md` and the header comment in `queueCrypto.ts`
-   that explains why crypto-js is used.
+   gone) and delete the vector generator and `queueCrypto.interop.test.ts`
+   (also listed in the `verify:capture-flow` script). Refresh the lockfile; update
+   `docs/CODEMAPS/dependencies.md` and the comments in `queueCrypto.ts` and
+   `byteEncoding.ts` that mention crypto-js.
 
 Each phase ships in its own release so a problem can be bisected to one change.
 
@@ -198,8 +214,10 @@ old build. Record the result in the phase-2 PR and `docs/smoke-test.md`.
 Hermes runtime behavior of the chosen library (typed arrays, ESM resolution) is
 likewise only fully confirmed on device.
 
-## Open questions for the owner
+## Questions put to the owner
 
-- Option A vs. deferral (D)?
+- Option A vs. deferral (D)? **Option A** (2026-12-22).
 - Is changing the construction (AEAD) wanted at all, or strictly out of scope?
-- Acceptable bundle-size delta for the swap?
+  **Out of scope:** Strategy 1 keeps it (2026-12-22).
+- Acceptable bundle-size delta for the swap? Not set; the measured delta is
+  under phase 2.
