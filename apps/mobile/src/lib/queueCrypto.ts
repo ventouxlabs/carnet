@@ -66,6 +66,19 @@ interface QueueKeys {
   mac: Uint8Array;
 }
 
+/** The key could not be obtained: the keystore failed, or its entry is corrupt.
+ *
+ * Says nothing about the sealed data, which may open fine once the key can be
+ * read again, so callers must NOT treat it as an unreadable payload. A key that
+ * is simply gone does not raise this: SecureStore returns null, a new key is
+ * made, and data sealed under the old one fails authentication for good. */
+export class QueueKeyUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = "QueueKeyUnavailableError";
+  }
+}
+
 /** In-flight/settled key derivation. SecureStore reads hit the Android Keystore
  * and the queue seals every row on every write, so this is cached.
  *
@@ -103,9 +116,9 @@ function parseMasterKey(stored: string): Uint8Array | null {
  *
  * A present-but-malformed entry is treated as corruption and raised, NOT
  * silently replaced. Overwriting it would mint a key that cannot open any
- * already-sealed row, and since loadRows turns a decryption failure into a
- * corrupt row that drainQueue reaps, that would quietly delete every queued
- * capture. Failing loudly keeps the rows on disk and recoverable. */
+ * already-sealed row, and drainQueue removes rows that fail authentication, so
+ * that would quietly delete every queued capture. Failing loudly (as
+ * QueueKeyUnavailableError) makes drainQueue keep the rows. */
 async function loadOrCreateMasterKey(): Promise<Uint8Array> {
   const existing = await SecureStore.getItemAsync(KEY_ALIAS);
   if (existing) {
@@ -129,7 +142,7 @@ function getKeys(): Promise<QueueKeys> {
         // Never cache a rejection: a keystore that was momentarily unavailable
         // must be retryable, not permanently poisoned for the process lifetime.
         keysPromise = null;
-        throw e;
+        throw new QueueKeyUnavailableError(e);
       });
   }
   return keysPromise;
@@ -191,7 +204,8 @@ function timingSafeEqual(a: string, b: string): boolean {
 
 /** Open an envelope produced by {@link encryptPayload}.
  *
- * Throws on a malformed envelope, a failed MAC, or undecodable plaintext —
+ * Throws on a malformed envelope, a failed MAC, or undecodable plaintext, and
+ * {@link QueueKeyUnavailableError} when the key itself could not be read —
  * never returns a partially-trusted value. Callers decide whether a bad row is
  * dropped or surfaced; silently returning "" would make a tampered payload look
  * like an empty capture. */

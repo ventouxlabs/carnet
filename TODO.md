@@ -122,8 +122,8 @@ Merged 2026-12-23 on green CI and adversarial review, but not yet run on a phone
 
 - [ ] **Queue encryption moved to `@noble`** (#333) — run the upgrade check in
   `.claude/PRPs/plans/crypto-js-replacement.plan.md` ("What needs a device") first, on a
-  disposable install or with the queued data backed up: a key or decrypt failure makes
-  `drainQueue` delete the row (see the next section). Phase 3, removing `crypto-js`, belongs
+  disposable install or with the queued data backed up: `drainQueue` still removes a row that
+  fails to decrypt with a readable key. Phase 3, removing `crypto-js`, belongs
   in a later release than phase 2.
 - [ ] **Open screens refresh, and the queue retries while the app is open** (#332).
 - [ ] **Rich editor on tiptap 3.35.3** (#334, rebuilt bundle) in the real WebView: open, type,
@@ -133,11 +133,10 @@ Merged 2026-12-23 on green CI and adversarial review, but not yet run on a phone
 
 ## Known defects from the 2026-12-23 reviews
 
-- [ ] **An unreadable queue key deletes queued captures.** `loadRows` (`queue.ts`) catches a
-  decrypt or key error and returns the row still sealed; `drainQueue` then fails to parse it
-  and removes it. A corrupt SecureStore key was reproduced; a transient SecureStore read
-  failure takes the same path by reading the code. Older than #333. It contradicts the comment
-  in `queueCrypto.ts` that failing loudly keeps rows recoverable.
+- [ ] **An unreadable key can also cost a capture draft.** `loadDraft` returns null when the key
+  cannot be read, and the capture form's autosave then removes the stored draft because the form
+  is empty (from reading `captureDraft.ts` and `useCaptureForm.ts`). The queue had the same
+  problem and now keeps its rows: `QueueKeyUnavailableError` in `queueCrypto.ts`.
 - [ ] **Short race when editing a day file as its entry drains** (#332). Tapping Edit between
   the entry being written and the change signal starts from the raw text, so Save restores the
   `carnet:pending` markers with no queue row left. "Finish AI cleanup" still works.

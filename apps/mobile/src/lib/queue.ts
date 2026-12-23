@@ -30,6 +30,7 @@ import {
   decryptPayload,
   encryptPayload,
   isEncryptedEnvelope,
+  QueueKeyUnavailableError,
 } from "./queueCrypto";
 
 import {
@@ -208,11 +209,8 @@ const backoff = createQueueBackoff();
  *     and drain normally; the next `saveRows` seals them (see below), so the
  *     migration completes on the first write after upgrade with no separate
  *     migration step and no risk of dropping a queued capture.
- *   - Rows whose decryption fails (key rotated, reinstall, tampering). These
- *     keep their sealed text, which is not valid JSON, so `drainQueue`'s
- *     existing corrupt-row branch removes them. Reusing that path deliberately:
- *     a payload that cannot be read can never be processed, and inventing a
- *     second disposal policy here would just be a second thing to keep in sync. */
+ *   - Rows whose decryption fails. These keep their sealed text; `drainQueue`
+ *     tries them again and decides whether they are lost or only locked for now. */
 async function loadRows(): Promise<QueueRow[]> {
   const raw = await AsyncStorage.getItem(QUEUE_KEY);
   if (!raw) return [];
@@ -404,9 +402,16 @@ export async function drainQueue(opts: { background?: boolean } = {}): Promise<v
       if (opts.background && !backoff.isDue(row.id)) continue;
       let payload: QueuePayload;
       try {
-        payload = JSON.parse(row.payload_json) as QueuePayload;
-      } catch {
-        // Corrupt row — remove it
+        // Still sealed means loadRows could not open it. Ask again to learn why.
+        const json = isEncryptedEnvelope(row.payload_json)
+          ? await decryptPayload(row.payload_json)
+          : row.payload_json;
+        payload = JSON.parse(json) as QueuePayload;
+      } catch (e: unknown) {
+        // The key could not be read, so the capture may be fine. Keep every row,
+        // at no cost in attempts, for a later pass.
+        if (e instanceof QueueKeyUnavailableError) break;
+        // Corrupt row, or sealed under a key that no longer exists — remove it
         await removeRow(row.id);
         changed = true;
         continue;
