@@ -22,7 +22,12 @@
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { decryptPayload, encryptPayload, isEncryptedEnvelope } from "./queueCrypto";
+import {
+  decryptPayload,
+  encryptPayload,
+  isEncryptedEnvelope,
+  QueueKeyUnavailableError,
+} from "./queueCrypto";
 import type { CaptureMode } from "./storage";
 import {
   draftKey,
@@ -68,14 +73,28 @@ export function isEmptyDraft(
   );
 }
 
-/** Read the stored draft for a mode; null when absent, corrupt, or empty. */
+/** Storage keys of drafts that could not be read because the encryption key was
+ * unavailable. The user has not seen what they hold, so {@link clearDraft} must
+ * not remove them along with whatever was typed since. */
+const lockedDrafts = new Set<string>();
+
+/** Call once a draft that {@link loadDraft} reported as "locked" has been read
+ * and handed to the form: from then on it may be cleared like any other. */
+export function releaseDraft(mode: CaptureMode, profileId?: string): void {
+  lockedDrafts.delete(draftKey(mode, profileId));
+}
+
+/** Read the stored draft for a mode; null when absent, corrupt, or empty.
+ *
+ * "locked" means a draft is stored but its key could not be read. It may open
+ * later, so the caller must not save over it until it has been read. */
 export async function loadDraft(
   mode: CaptureMode,
   profileId?: string,
-): Promise<CaptureDraft | null> {
+): Promise<CaptureDraft | "locked" | null> {
+  const resolvedProfileId = profileIdOrDefault(profileId);
+  const key = draftKey(mode, resolvedProfileId);
   try {
-    const resolvedProfileId = profileIdOrDefault(profileId);
-    const key = draftKey(mode, resolvedProfileId);
     let raw = await AsyncStorage.getItem(key);
     // The old key belongs exclusively to the default profile. Copying the
     // sealed value preserves encryption and makes this lazy migration safe to
@@ -91,7 +110,11 @@ export async function loadDraft(
     const parsed: unknown = JSON.parse(json);
     if (!isDraft(parsed) || isEmptyDraft(parsed)) return null;
     return parsed;
-  } catch {
+  } catch (e: unknown) {
+    if (e instanceof QueueKeyUnavailableError) {
+      lockedDrafts.add(key);
+      return "locked";
+    }
     // A corrupt, unreadable, or undecryptable draft must never block the
     // capture screen — the user simply starts from an empty form.
     return null;
@@ -119,7 +142,10 @@ export async function saveDraft(
   );
 }
 
-/** Drop the draft — call once the capture is safely persisted. */
+/** Drop the draft — call once the capture is safely persisted. Keeps a draft the
+ * user has not seen (see {@link loadDraft}); it is offered again next time. */
 export async function clearDraft(mode: CaptureMode, profileId?: string): Promise<void> {
-  await AsyncStorage.removeItem(draftKey(mode, profileId));
+  const key = draftKey(mode, profileId);
+  if (lockedDrafts.has(key)) return;
+  await AsyncStorage.removeItem(key);
 }

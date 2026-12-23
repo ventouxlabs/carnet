@@ -28,8 +28,12 @@ vi.mock("expo-crypto", () => ({
 }));
 
 const _secureStore = new Map<string, string>();
+let _keystoreDown = false;
 vi.mock("expo-secure-store", () => ({
-  getItemAsync: async (k: string) => _secureStore.get(k) ?? null,
+  getItemAsync: async (k: string) => {
+    if (_keystoreDown) throw new Error("keystore unavailable");
+    return _secureStore.get(k) ?? null;
+  },
   setItemAsync: async (k: string, v: string) => {
     _secureStore.set(k, v);
   },
@@ -42,11 +46,19 @@ import {
   clearDraft,
   isEmptyDraft,
   loadDraft,
+  releaseDraft,
   saveDraft,
 } from "./captureDraft";
 
 const IDEA_KEY = "carnet:capture_draft:v2:default:idea";
 const LEGACY_IDEA_KEY = "carnet:capture_draft:v1:idea";
+
+/** loadDraft, for the cases where the key is readable. */
+async function readDraft(...args: Parameters<typeof loadDraft>) {
+  const draft = await loadDraft(...args);
+  if (draft === "locked") throw new Error("draft is locked");
+  return draft;
+}
 
 beforeEach(() => {
   _store.clear();
@@ -58,11 +70,11 @@ describe("captureDraft", () => {
     await saveDraft("idea", { text: "half a thought", transcript: "", ocrText: "" });
     await saveDraft("journal", { text: "", transcript: "spoken words", ocrText: "" });
 
-    const idea = await loadDraft("idea");
+    const idea = await readDraft("idea");
     expect(idea?.text).toBe("half a thought");
     expect(idea?.savedAt).toBeTypeOf("number");
 
-    const journal = await loadDraft("journal");
+    const journal = await readDraft("journal");
     expect(journal?.transcript).toBe("spoken words");
 
     // Modes are isolated.
@@ -138,7 +150,7 @@ describe("draft at-rest encryption", () => {
 
   it("round-trips every field", async () => {
     await saveDraft("idea", FIELDS);
-    const loaded = await loadDraft("idea");
+    const loaded = await readDraft("idea");
     expect(loaded).toMatchObject(FIELDS);
     expect(typeof loaded!.savedAt).toBe("number");
   });
@@ -159,7 +171,7 @@ describe("draft at-rest encryption", () => {
     await saveDraft("idea", { ...FIELDS, text: "updated" });
     expect(_store.get(IDEA_KEY)!).not.toContain("conference");
     expect(_store.get(IDEA_KEY)!).not.toContain("updated");
-    expect((await loadDraft("idea"))!.text).toBe("updated");
+    expect((await readDraft("idea"))!.text).toBe("updated");
   });
 
   it("isolates drafts by profile and only migrates v1 into default", async () => {
@@ -169,8 +181,8 @@ describe("draft at-rest encryption", () => {
     );
     await saveDraft("idea", { text: "work draft", transcript: "", ocrText: "" }, "work");
 
-    expect((await loadDraft("idea", "work"))?.text).toBe("work draft");
-    expect((await loadDraft("idea", "default"))?.text).toBe("legacy personal");
+    expect((await readDraft("idea", "work"))?.text).toBe("work draft");
+    expect((await readDraft("idea", "default"))?.text).toBe("legacy personal");
     expect(_store.has("carnet:capture_draft:v2:default:idea")).toBe(true);
   });
 
@@ -181,6 +193,32 @@ describe("draft at-rest encryption", () => {
     __resetQueueKeyCache();
     // An unreadable draft must never block the capture screen.
     expect(await loadDraft("idea")).toBeNull();
+  });
+
+  it("keeps a draft whose key cannot be read, until it has been read", async () => {
+    await saveDraft("idea", FIELDS);
+    await saveDraft("journal", FIELDS);
+    const { __resetQueueKeyCache } = await import("./queueCrypto");
+    __resetQueueKeyCache();
+    _keystoreDown = true;
+    try {
+      expect(await loadDraft("idea")).toBe("locked");
+      await clearDraft("idea");
+      expect(_store.has(IDEA_KEY)).toBe(true);
+      // Only the draft that failed to open is protected.
+      await clearDraft("journal");
+      expect(_store.size).toBe(1);
+    } finally {
+      _keystoreDown = false;
+    }
+
+    expect(await loadDraft("idea")).toMatchObject(FIELDS);
+    // Read, but not in the form yet: Send may have overtaken it.
+    await clearDraft("idea");
+    expect(_store.has(IDEA_KEY)).toBe(true);
+    releaseDraft("idea");
+    await clearDraft("idea");
+    expect(_store.has(IDEA_KEY)).toBe(false);
   });
 
   it("clearing still removes the entry entirely", async () => {

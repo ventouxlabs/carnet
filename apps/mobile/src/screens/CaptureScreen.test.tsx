@@ -145,6 +145,7 @@ vi.mock("../lib/captureDraft", () => ({
   loadDraft: vi.fn(async () => null),
   saveDraft: vi.fn(async () => {}),
   clearDraft: vi.fn(async () => {}),
+  releaseDraft: vi.fn(),
 }));
 
 vi.mock("../lib/queue", () => ({
