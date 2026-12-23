@@ -1,6 +1,10 @@
-# Monetization: paid Google Play listing + donation links
+# Google Play listing + donation links
 
 Status: in-progress
+
+**Changed 2026-12-23: the Play listing will be free.** The paid listing described under
+"Context" was dropped. Google does not let a free app become paid, so this is permanent.
+Donations (Track 2) are now the only income route.
 
 ## Context / decision (2026-08-22)
 
@@ -18,7 +22,7 @@ leaves nowhere to validate entitlements. Chosen instead:
 
 Nothing here gates features; the FOSS distribution channels are unaffected.
 
-## Track 1 — Google Play paid listing
+## Track 1 — Google Play listing (free)
 
 ### Human actions (blocking; cannot be automated)
 
@@ -27,7 +31,7 @@ Nothing here gates features; the FOSS distribution channels are unaffected.
       not subject to the personal-account 12-testers/14-days closed-test
       requirement, so nothing gates production publishing except the
       remaining checkboxes below.
-- [ ] Set up the payments/merchant profile (required to sell a paid app).
+- [x] ~~Set up the payments/merchant profile~~ — not needed for a free app.
 - [ ] Accept Play App Signing. **Consequence:** Google holds the app signing
       key, so the Play build's certificate differs from the pinned self-signed
       release fingerprint used on GitHub/Izzy. Users cannot cross-upgrade
@@ -52,8 +56,7 @@ Nothing here gates features; the FOSS distribution channels are unaffected.
       tokens + bundled Space Grotesk/Inter).
 - [x] **Store listing copy**: existing fastlane copy fits Play limits —
       title 6/30, short description ~75/80, full description 2166/4000. The Play
-      listing needs its own full description: drop "or reply to a notification"
-      and the "free" wording.
+      listing needs its own full description: drop "or reply to a notification".
 - [x] targetSdk verified from the prebuild chain: resolves to **36**
       (Expo SDK 54 default via ExpoModulesCorePlugin) — above Play's 35 floor.
 - [x] **Play variant** (2026-12-23): `CARNET_CHANNEL=play` at prebuild leaves out
@@ -90,7 +93,7 @@ Nothing here gates features; the FOSS distribution channels are unaffected.
 
 With the Ventoux Labs org Play account already in place, Track 1 has no
 calendar gate — repo work (privacy policy, AAB path, feature graphic, README)
-proceeds immediately; the remaining human steps are merchant profile, Play App
+proceeds immediately; the remaining human steps are Play App
 Signing acceptance, and the Data safety / content rating forms. Track 2 still
 waits on Sponsors/Liberapay enrollment.
 
