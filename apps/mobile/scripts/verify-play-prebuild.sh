@@ -6,12 +6,15 @@
 # what a library manifest adds back; this can.
 #
 # Nukes apps/mobile/android/ for a clean prebuild (it is generated and
-# gitignored). Needs a JDK and the Android SDK, unlike the other verify scripts.
+# gitignored), and removes it again so the Play variant is not left behind for
+# the next ordinary build. Needs a JDK and the Android SDK, unlike the other verify scripts.
 
 set -euo pipefail
 
 MOBILE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$MOBILE_DIR"
+
+trap 'rm -rf "$MOBILE_DIR/android"' EXIT
 
 echo "→ Prebuild with CARNET_CHANNEL=play…"
 CARNET_CHANNEL=play npx expo prebuild --clean -p android >/dev/null

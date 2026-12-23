@@ -51,12 +51,14 @@ Nothing here gates features; the FOSS distribution channels are unaffected.
       `scripts/generate-feature-graphic.sh` (reproducible; Stamped Paper
       tokens + bundled Space Grotesk/Inter).
 - [x] **Store listing copy**: existing fastlane copy fits Play limits —
-      title 6/30, short description ~75/80, full description 2166/4000.
+      title 6/30, short description ~75/80, full description 2166/4000. The Play
+      listing needs its own full description: drop "or reply to a notification"
+      and the "free" wording.
 - [x] targetSdk verified from the prebuild chain: resolves to **36**
       (Expo SDK 54 default via ExpoModulesCorePlugin) — above Play's 35 floor.
 - [x] **Play variant** (2026-12-23): `CARNET_CHANNEL=play` at prebuild leaves out
       the capture notification and the Android Auto entry, which Play review would
-      likely refuse. `build-release-apk.sh --aab` refuses any other variant, and CI
+      likely refuse. `build-release-apk.sh` refuses the wrong variant, and CI
       checks the merged manifest with `verify-play-prebuild.sh`.
       Build: `CARNET_CHANNEL=play npx expo prebuild --clean -p android`, then
       `scripts/build-release-apk.sh --aab`.

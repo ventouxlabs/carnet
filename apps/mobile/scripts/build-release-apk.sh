@@ -87,19 +87,29 @@ if [ ! -d "$ANDROID_DIR" ]; then
 fi
 
 # ── variant check ────────────────────────────────────────────────────
-# Read what prebuild generated rather than the environment: android/ may have
-# been generated earlier with a different CARNET_CHANNEL.
+# android/ may be left over from a prebuild for the other channel, so compare
+# what it holds with what was asked for: a bundle is always the Google Play
+# variant, an APK is the GitHub one unless CARNET_CHANNEL=play.
+WANT="${CARNET_CHANNEL:-github}"
+if [ "$BUILD_AAB" -eq 1 ]; then WANT="play"; fi
 MANIFEST="$ANDROID_DIR/app/src/main/AndroidManifest.xml"
-if grep -q "notification.CaptureForegroundService" "$MANIFEST"; then
-  echo "Variant: GitHub"
-  if [ "$BUILD_AAB" -eq 1 ]; then
-    echo "ERROR: android/ holds the GitHub variant, which must not go to Google Play." >&2
-    echo "Run: cd $MOBILE_DIR && CARNET_CHANNEL=play npx expo prebuild --clean -p android" >&2
-    exit 1
-  fi
+if [ ! -f "$MANIFEST" ]; then
+  HAVE="incomplete"
+elif ! grep -q "notification.CaptureForegroundService" "$MANIFEST"; then
+  HAVE="play"
+elif grep "android.permission.FOREGROUND_SERVICE\"" "$MANIFEST" | grep -q 'tools:node="remove"'; then
+  # A GitHub prebuild without --clean over a Play one: the service is back but
+  # its permissions are still removed, so turning the notification on crashes.
+  HAVE="mixed"
 else
-  echo "Variant: Google Play (no capture notification, no Android Auto)"
+  HAVE="github"
 fi
+if [ "$HAVE" != "$WANT" ]; then
+  echo "ERROR: android/ holds the '$HAVE' variant, but this build needs '$WANT'." >&2
+  echo "Run: cd $MOBILE_DIR && CARNET_CHANNEL=$WANT npx expo prebuild --clean -p android" >&2
+  exit 1
+fi
+echo "Variant: $HAVE"
 
 # ── locate adb (only needed for the optional install at the end) ────
 if [ -n "${ANDROID_HOME:-}" ] && [ -x "${ANDROID_HOME}/platform-tools/adb" ]; then

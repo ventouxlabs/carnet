@@ -11,7 +11,7 @@ cd apps/mobile && ANDROID_HOME="$HOME/Android/Sdk" npm run android:release
 ```
 - Pin a device when several are attached: `ANDROID_SERIAL=<serial> npm run android:release`.
 - Dev (Metro) run: `npm run mobile`, then `npm -w @carnet/mobile run android`.
-- After adding a **new native module**, run `npx expo prebuild -p android --no-install` first to autolink.
+- After adding a **new native module**, run `npx expo prebuild --clean -p android --no-install` first to autolink.
 
 ## First-run device configuration
 1. **Choose an LLM provider** — in **Settings → LLM provider**, pick a preset
