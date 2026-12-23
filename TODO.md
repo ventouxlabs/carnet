@@ -2,7 +2,7 @@
 
 Tracking deferred v0.3 scope and known issues.
 
-**Last reconciled against git history: 2026-12-23 (baseline `cc7c591`, main after #333; last release v0.12.2).** This file had drifted before (see
+**Last reconciled against git history: 2026-12-23 (baseline `cc7c591`, main after #333; last release v0.13.0).** This file had drifted before (see
 prior reconciliation history in git blame) — items were listed as deferred after they had
 already shipped. When planning from it, re-verify anything you're about to act on (`git
 log --oneline --all | grep -i <topic>`, or look for the module it names); a stale
@@ -116,7 +116,7 @@ branches shipped (B2 folded via `visionModel`, gate passed 2026-07-12).
   `.claude/PRPs/plans/completed/self-hosted-sentry.plan.md` for why hosted crash reporting
   was rejected.
 
-## Before the next release (after v0.12.2)
+## Checked before v0.13.0
 
 Merged 2026-12-23 on green CI and adversarial review, then checked the same day on a Pixel 8 Pro
 (Android 17) with the release-signed CI build of `ade9a3a` and a local stand-in for the LLM
