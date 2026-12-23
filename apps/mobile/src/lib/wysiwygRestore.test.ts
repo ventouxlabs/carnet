@@ -88,8 +88,8 @@ describe('restoreFromOriginal', () => {
       unchanged('ftp://me@x.com/f\n', e);
     });
     it('a typed link to a plain word', () => {
-      unchanged('about example.com\n', '[example.com](http://example.com)\n');
       unchanged('about foo\n', '[foo](foo)\n');
+      unchanged('about foo\n', '[foo](http://foo) [foo](mailto:foo)\n');
       unchanged('see www.a.io\n', '[www.a.io](www.a.io)\n');
     });
     it('a wikilink found only in code or only escaped', () => {
@@ -165,6 +165,30 @@ describe('restoreFromOriginal', () => {
     ['![i](j)https://a.io\n', '![i](j)[https://a.io](https://a.io) new', '![i](j)https://a.io new\n'],
   ])('restores the bare link of %j', (original, edited, expected) => {
     expect(r(original, edited)).toBe(expected);
+  });
+
+  // The editor's autolinker makes these links itself, on opening or typing.
+  it.each([
+    'README.md',
+    'example.com',
+    'müller.de',
+    '日本.jp',
+    'github.com/foo/bar',
+    'WWW.a.io',
+    'https://éx.com/日',
+    'me@müller.de',
+  ])('restores the plain word %s', (w) => {
+    const scheme = /^https:/.test(w) ? '' : w.includes('@') ? 'mailto:' : 'http://';
+    const link = `[${w}](${scheme}${w})`;
+    const around = (x: string) => `see ${x} (${x}), ${x}. “${x}” >${x}\n\n- ${x}\n`;
+    expect(r(around(w), around(link))).toBe(around(w));
+    expect(r(`see ${w}\n`, `see ${link}\n\nsecond more`)).toBe(`see ${w}\n\nsecond more\n`);
+    expect(r(`\\[${w}\\]\n`, `\\[${link}\\]`)).toBe(`\\[${w}\\]\n`);
+    // Only where the original had it as a word, and in no other form.
+    for (const o of ['x', `\`${w}\``, `docs/${w}`, `${w}x`, `[a ${w}](b)`, `${w} ${link}`]) {
+      expect(r(`${o}\n`, `${link}\n`)).toBe(`${link}\n`);
+    }
+    for (const e of [`${link}bar`, `foo${link}`, `!${link}`]) expect(r(`${w}\n`, `${e}\n`)).toBe(`${e}\n`);
   });
 
   // The editor's parser ends an email one character early before `-` or `_`.
@@ -244,7 +268,7 @@ describe('restoreFromOriginal', () => {
 
   it('stays roughly linear on large and hostile input', () => {
     const time = (n: number) => {
-      const units = ['\\[\\[', '[a](', '[https://a.io](https://a.io),', '`', 'a@', 'a@b.cc@', 'a@b.c-.c-', '_a@b.cc_.', '- ', '> ', '*_', '``` `', '- a\n'];
+      const units = ['\\[\\[', '[a](', '[https://a.io](https://a.io),', '`', 'a@', 'a@b.cc@', 'a@b.c-.c-', 'a.io/', '[a.io](http://a.io)),', '[a.io](http://a.io) ', '_a@b.cc_.', '- ', '> ', '*_', '``` `', '- a\n'];
       const start = process.cpuUsage().user;
       for (const u of units) {
         const s = u.repeat(n);

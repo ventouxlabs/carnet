@@ -5,7 +5,8 @@ import { CODE_MASK, proseBlocks, type ProseBlock } from "./markdownProse";
 
 /**
  * The rich editor turns bare URLs, `www.` hosts, emails and `<autolinks>` into
- * explicit `[T](H)` links, escapes wikilinks and callout markers, and drops the
+ * explicit `[T](H)` links (and, beside where one types, plain `example.com` or
+ * `README.md` too), escapes wikilinks and callout markers, and drops the
  * file's final newline. Restore only what the original provably had.
  *
  * The original's prose is indexed once by whole form, so a URL that is only
@@ -25,6 +26,8 @@ interface FormIndex {
   links: Map<string, number>;
   /** Bare links with the text they were glued to (see bareKey). */
   bareInContext: Set<string>;
+  /** Whole words the editor's autolinker could link (see DOMAIN). */
+  words: Set<string>;
   wikilinks: Set<string>;
   escapedWikilinks: Set<string>;
   callouts: Set<string>;
@@ -72,6 +75,22 @@ const EMAIL_TAIL = /(?:[A-Za-z0-9._-]|\\[._-])*@?/y;
 
 const TRAILING_PUNCTUATION = /[?!.,:;*_'"~()&]*(?=[\s<]|$)/y;
 
+// The editor also links a whole word that `marked` leaves as text, `README.md`
+// included since `.md` is a TLD: once when a note opens, then as one types.
+/** A host with a letters-only (or punycode) last label, and any path. */
+const DOMAIN = /^(?:[^\s\\/?#:.@]+\.)+(?:[^\s\d\\/?#:.@]{2,}|xn--[a-z0-9-]+)(?:[/?#:]|$)/i;
+const WORD_LINK = /^(?:(?:https?|ftps?|file):\/\/|mailto:|www\.|[^\s/:@]+@(?:[^\s/:@.]+\.)+[^\s/:@.]+$)/i;
+const WORD_OPENERS = /^(?:\\?[>([{"'“‘«*_~])*/;
+const WORD_CLOSERS = /[\]}”’»]|\\(?=\W)/g;
+/** What may follow a word link: escaped or plain closing punctuation, then a gap. */
+const AFTER_WORD = /(?:\\?[\])}"'”’»*_~?!.,:;])*(?=\s|$)/y;
+
+/** `word` without the brackets, quotes and punctuation around it. */
+function wordCore(word: string): string {
+  const core = word.slice(WORD_OPENERS.exec(word)![0].length);
+  return core.slice(0, trimUrl(core.replace(WORD_CLOSERS, '"')).length);
+}
+
 /**
  * Drop what trails a bare URL without being part of it: punctuation, an
  * unbalanced parenthesis, an entity such as `&amp;`.
@@ -100,12 +119,13 @@ function trimUrl(run: string): string {
   return run.slice(0, end);
 }
 
-const isEmail = (target: string): boolean => !/^(?:[a-z][a-z0-9+.-]+:|www\.)/i.test(target);
+const isEmail = (target: string): boolean =>
+  !/^(?:[a-z][a-z0-9+.-]+:|www\.)/i.test(target) && !DOMAIN.test(target);
 
 /** Where the editor points a link it made from the plain text `target`. */
 function hrefOf(target: string): string {
   if (isEmail(target)) return `mailto:${target}`;
-  return target.startsWith("www.") ? `http://${target}` : target;
+  return /^www\./i.test(target) || DOMAIN.test(target) ? `http://${target}` : target;
 }
 
 /**
@@ -174,6 +194,7 @@ function indexForms(original: string): FormIndex {
   const index: FormIndex = {
     links: new Map(),
     bareInContext: new Set(),
+    words: new Set(),
     wikilinks: new Set(),
     escapedWikilinks: new Set(),
     callouts: new Set(),
@@ -223,6 +244,14 @@ function indexForms(original: string): FormIndex {
       URL_START.lastIndex = end;
     }
     scanEmails(text, end, text.length, addBare);
+
+    for (const [word] of text.matchAll(/\S+/g)) {
+      const core = wordCore(word);
+      if (core.includes(CODE_MASK) || !(DOMAIN.test(core) || WORD_LINK.test(core))) continue;
+      if ((index.links.get(core) ?? 0) & BARE) continue; // `marked` links this one
+      addLink(core, BARE);
+      index.words.add(core);
+    }
   }
   return index;
 }
@@ -290,6 +319,13 @@ function wasBareHere(
   return had("") && punctuation !== null && trimUrl(target + punctuation[0]) === target;
 }
 
+/** True when a link here stands as a word of its own, as the original's did. */
+function wasWord(boundary: string, text: string, end: number): boolean {
+  if (WORD_OPENERS.exec(boundary)![0] !== boundary) return false;
+  AFTER_WORD.lastIndex = end;
+  return AFTER_WORD.test(text);
+}
+
 /** `[T](T)`, `[T](http://T)` or `[T](mailto:T)`. */
 const SELF_LINK = /\[([^\][\n]+)\]\(((?:mailto:|http:\/\/)?\1)\)/g;
 
@@ -313,7 +349,11 @@ function linkReplacement(
   const forms = index.links.get(target);
   if (forms === AUTOLINK) return `<${target}>`;
   if (forms !== BARE) return null; // unknown, explicit, or ambiguous
-  return wasBareHere(index, boundary, target, text, at + m[0].length) ? target : null;
+  const end = at + m[0].length;
+  const matches =
+    wasBareHere(index, boundary, target, text, end) ||
+    (index.words.has(target) && wasWord(boundary, text, end));
+  return matches ? target : null;
 }
 
 function restoreProse({ raw, masked, quoteEnds }: ProseBlock, index: FormIndex): string {

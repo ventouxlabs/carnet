@@ -230,6 +230,21 @@ describe('markdown round-trip fidelity (WYSIWYG Phase 2 gate)', () => {
       }
     });
 
+    // Seeded and typed into as the app does: the editor's autolinker then links
+    // plain domains and `.md` names, which must not reach the note.
+    it.each(['see README.md', '# See example.com', '- github.com/foo/bar', 'von müller.de', 'https://éx.com/日'])(
+      'an edit elsewhere leaves the plain word in %j alone',
+      (first) => {
+        const editor = new Editor({ extensions: EXTENSIONS, content: '' });
+        editor.commands.setContent(`${first}\n\nsecond\n`, { contentType: 'markdown' });
+        editor.commands.insertContentAt(editor.state.doc.content.size - 1, ' more');
+        const edited = (editor as unknown as { getMarkdown: () => string }).getMarkdown();
+        editor.destroy();
+        expect(edited).toContain('](http');
+        expect(restoreFromOriginal(`${first}\n\nsecond\n`, edited)).toBe(`${first}\n\nsecond more\n`);
+      },
+    );
+
     it('an original with a literally escaped wikilink keeps it escaped', () => {
       const f = 'x \\[\\[x\\]\\] y\n';
       expect(restoreFromOriginal(f, roundTrip(f))).toBe(f);
