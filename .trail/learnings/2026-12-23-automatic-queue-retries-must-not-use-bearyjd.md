@@ -23,5 +23,5 @@ touches:
 - Restoring only what the Markdown parser calls a link: the editor's own autolinker also links bare domains and .md names, and splits words at dashes, ellipses and curly quotes as well as spaces.
 ## Watch out
 - Editor tests that build the editor directly do not trigger that autolinker; seed through setContent or the shipped bundle.
-- An unreadable queue key makes the queue delete the capture instead of keeping it. Known, not fixed as of 2026-12-23.
+- A queue key that cannot be read is not the same as a lost one. Keep the captures when the read fails or the entry is corrupt; drop them only when they fail to open with a working key.
 In the code: `queue.ts` (`drainQueue({ background: true })`), `queueRetry.ts`, `journalEntryHold.ts`, `wysiwygRestore.ts`.

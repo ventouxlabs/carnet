@@ -47,8 +47,16 @@ vi.mock("expo-crypto", () => ({
 }));
 
 const _secureStore = new Map<string, string>();
+/** Reads that fail before the keystore works again. */
+let _keyReadFailures = 0;
 vi.mock("expo-secure-store", () => ({
-  getItemAsync: async (k: string) => _secureStore.get(k) ?? null,
+  getItemAsync: async (k: string) => {
+    if (_keyReadFailures > 0) {
+      _keyReadFailures -= 1;
+      throw new Error("keystore unavailable");
+    }
+    return _secureStore.get(k) ?? null;
+  },
   setItemAsync: async (k: string, v: string) => {
     _secureStore.set(k, v);
   },
@@ -1158,6 +1166,62 @@ describe("queue at-rest encryption", () => {
     expect(surfaced[0].payload_json.startsWith("carnet-q1:")).toBe(true);
     await drainQueue();
     expect(rows()).toHaveLength(0);
+  });
+
+  describe("when the key cannot be read", () => {
+    const KEY_ALIAS = "carnet.queue.key.v1";
+    let enrich: ReturnType<typeof vi.fn>;
+
+    beforeEach(async () => {
+      const { enrichIdea } = await import("./llmClient");
+      enrich = vi.mocked(enrichIdea) as unknown as ReturnType<typeof vi.fn>;
+      enrich.mockReset();
+      enrich.mockResolvedValue({ markdown: "# Fine" });
+      await enqueue({ mode: "idea", text: "first" });
+      await enqueue({ mode: "idea", text: "second" });
+      const { __resetQueueKeyCache } = await import("./queueCrypto");
+      __resetQueueKeyCache();
+    });
+    afterEach(() => {
+      _keyReadFailures = 0;
+    });
+
+    it.each([{ background: false }, { background: true }])(
+      "keeps every row untouched and drains once the keystore works again (%o)",
+      async (opts) => {
+        const before = _store.get(QUEUE_KEY);
+        _keyReadFailures = Number.POSITIVE_INFINITY;
+        await drainQueue(opts);
+        expect(_store.get(QUEUE_KEY)).toBe(before);
+        expect(enrich).not.toHaveBeenCalled();
+
+        _keyReadFailures = 0;
+        await drainQueue(opts);
+        expect(enrich.mock.calls.map(([text]) => text).sort()).toEqual(["first", "second"]);
+        expect(rows()).toHaveLength(0);
+      },
+    );
+
+    it("processes the rows in the same pass when only the first read failed", async () => {
+      // Both rows share the one failed read, so loadRows returns them sealed.
+      _keyReadFailures = 1;
+      await drainQueue();
+      expect(enrich.mock.calls.map(([text]) => text).sort()).toEqual(["first", "second"]);
+      expect(rows()).toHaveLength(0);
+    });
+
+    it("keeps the rows while the stored key is corrupt", async () => {
+      const key = _secureStore.get(KEY_ALIAS)!;
+      const before = _store.get(QUEUE_KEY);
+      _secureStore.set(KEY_ALIAS, "AAAA");
+      await drainQueue();
+      expect(_store.get(QUEUE_KEY)).toBe(before);
+
+      _secureStore.set(KEY_ALIAS, key);
+      await drainQueue();
+      expect(rows()).toHaveLength(0);
+      expect(enrich).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("drains past sealed rows that open to nothing usable", async () => {
