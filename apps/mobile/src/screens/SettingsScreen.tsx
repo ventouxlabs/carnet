@@ -67,6 +67,9 @@ import {
 import * as captureNotification from "../lib/captureNotification";
 import { VoiceSetupCheck } from "../voice/VoiceSetupCheck";
 
+/** Folder label without Android's name for the phone's own storage. */
+const folderName = (uri: string) => captureFolderLabel(uri).replace(/^primary:/, "");
+
 type Props = { route?: { params?: RootStackParamList["Settings"] } };
 
 export default function SettingsScreen({ route }: Props = {}) {
@@ -98,7 +101,6 @@ export default function SettingsScreen({ route }: Props = {}) {
   const [newVaultName, setNewVaultName] = useState("");
   const [newVaultRoot, setNewVaultRoot] = useState("");
   const [addingVault, setAddingVault] = useState(false);
-  const sweepRef = useRef<Promise<unknown>>(Promise.resolve());
   const scrollRef = useRef<ScrollView>(null);
   /** Opened from "Pick a folder": hold the page at Storage while the sections
    * above it load and push it down, until the user scrolls for themselves. */
@@ -258,17 +260,14 @@ export default function SettingsScreen({ route }: Props = {}) {
   // transient read error, a revoked SAF grant that's since been re-granted,
   // etc.) — those notes must not stay invisible forever just because the
   // first attempt already ran once.
-  // One at a time: a pick followed quickly by Save must not move a note twice.
   const sweepPreVaultNotes = async () => {
-    const run = sweepRef.current.then(() => migratePreVaultNotes());
-    sweepRef.current = run.catch(() => undefined);
     try {
-      const migration = await run;
+      const migration = await migratePreVaultNotes();
       if (migration.migrated > 0 || migration.failed > 0) {
         const parts: string[] = [];
         if (migration.migrated > 0) {
           parts.push(
-            `Moved ${migration.migrated} earlier capture${migration.migrated === 1 ? "" : "s"} into your vault`,
+            `Moved ${migration.migrated} earlier capture${migration.migrated === 1 ? "" : "s"} into ${migration.targetUri ? folderName(migration.targetUri) : "your vault"}`,
           );
         }
         if (migration.failed > 0) {
@@ -390,26 +389,42 @@ export default function SettingsScreen({ route }: Props = {}) {
     // A pick takes effect at once. Waiting for Save at the end of the page lost
     // the folder whenever someone left first, and notes stayed in the sandbox.
     // Other unsaved fields stay unsaved.
+    const readProfiles = async () => {
+      const s = await getSettings();
+      return normaliseVaultProfileState({
+        profiles: s.vaultProfiles,
+        activeProfileId: s.activeVaultProfileId,
+        legacyCaptureFolderPath: s.captureFolderPath,
+      });
+    };
+    let landed = false;
     try {
-      await persistVaultProfiles(setActiveVaultRoot(vaultProfiles, picked));
-      setMigrationMessage(`Notes now save to ${captureFolderLabel(picked).replace(/^primary:/, "")}`);
-      void sweepPreVaultNotes();
+      // Read again: a vault switch or addition may have finished after this
+      // handler was rendered, and its result must not be written over.
+      const current = await readProfiles();
+      const previous = activeVaultProfile(current).rootUri;
+      await persistVaultProfiles(setActiveVaultRoot(current, picked));
+      landed = true;
+      setMigrationMessage(
+        previous && previous !== picked
+          ? `Notes now save to ${folderName(picked)}. Notes already in ${folderName(previous)} stay there.`
+          : `Notes now save to ${folderName(picked)}`,
+      );
     } catch (e: unknown) {
-      setPickerError(errorMessage(e, "Couldn't save the folder"));
-      // The write may have landed before the failure: show what is durable.
+      // The write may have landed before the failure (native routing comes
+      // after it), so report and show what is durable.
       try {
-        const persisted = await getSettings();
-        setVaultProfiles(normaliseVaultProfileState({
-          profiles: persisted.vaultProfiles,
-          activeProfileId: persisted.activeVaultProfileId,
-          legacyCaptureFolderPath: persisted.captureFolderPath,
-        }));
+        const durable = await readProfiles();
+        setVaultProfiles(durable);
+        landed = activeVaultProfile(durable).rootUri === picked;
       } catch {
         // Keep the last known profiles.
       }
+      setPickerError(errorMessage(e, landed ? "Folder saved" : "Couldn't save the folder"));
     }
     // Also replaces typed text; after a failure it stays as a draft for Save.
     setForm((current) => current && { ...current, captureFolderPath: picked });
+    if (landed) void sweepPreVaultNotes();
   };
 
   /** New profiles need their own SAF picker: their root must be the granted
