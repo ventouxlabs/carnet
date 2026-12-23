@@ -1,0 +1,4 @@
+- Clearer capture, note, Search, Todos and Tags screens, with a warning before you discard unsaved words.
+- Home is tidier: plain-text previews, and the old leftover-text check is now in Settings.
+- Open screens refresh by themselves, and waiting captures retry while the app is open.
+- Queued captures and drafts are kept if their encryption key cannot be read.
