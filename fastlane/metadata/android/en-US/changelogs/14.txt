@@ -1,0 +1,2 @@
+- Messages in Settings and Tags, such as "Base URL is required", now show on screen instead of at the end of the page.
+- The voice model download message on Home now shows at the bottom of the screen.
