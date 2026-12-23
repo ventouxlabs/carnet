@@ -27,7 +27,7 @@
 // AsyncStorage/expo-clipboard/on-device STT probes that are irrelevant here.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { Platform } from "react-native";
+import { Linking, Platform } from "react-native";
 import { PaperProvider } from "react-native-paper";
 
 import { carnetLight } from "../lib/theme";
@@ -233,6 +233,30 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("SettingsScreen", () => {
+  it("shows the capture notification only when the build includes it", async () => {
+    const { unmount } = renderScreen();
+    expect(await screen.findByText("Persistent capture notification")).toBeTruthy();
+    unmount();
+
+    // The Google Play build leaves the native module out.
+    isAvailable.mockReturnValue(false);
+    renderScreen();
+    expect(await screen.findByText("Privacy policy")).toBeTruthy();
+    expect(screen.queryByText("Capture surfaces")).toBeNull();
+    expect(screen.queryByText("Persistent capture notification")).toBeNull();
+  });
+
+  it("opens the privacy policy, and shows its address if no browser opens", async () => {
+    const openURL = vi.spyOn(Linking, "openURL").mockRejectedValue(new Error("no browser"));
+    renderScreen();
+    fireEvent.click(await screen.findByText("Privacy policy"));
+    expect(openURL).toHaveBeenCalledWith(
+      "https://github.com/ventouxlabs/carnet/blob/main/PRIVACY.md",
+    );
+    expect(await screen.findByText(/The policy is at https/)).toBeTruthy();
+    openURL.mockRestore();
+  });
+
   it("force-stops and renders the notification toggle OFF when native is ON but permission was revoked", async () => {
     isEnabled.mockResolvedValue(true);
     permissionIsGranted.mockResolvedValue(false);

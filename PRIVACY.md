@@ -39,6 +39,8 @@ Carnet has no server and never contacts Ventoux Labs. It makes these requests:
   read its title and description. The site sees a normal request from your device.
 - **Map links.** A shortened Google Maps link that you add as a location is opened to find
   the place it points to.
+- **Links you tap.** "Privacy policy" and "Report this answer" open a GitHub page in your
+  browser. Carnet does not add your question, the answer or your notes to it.
 
 Your phone's own services may also use the network when Carnet asks them for speech
 recognition, your location, or a place name. See the permissions below.
@@ -54,7 +56,8 @@ recognition, your location, or a place name. See the permissions below.
 - **Location** — optional, only when you add a location to a capture. Your phone's
   location and geocoding services supply the position and place name, which are saved
   in the note.
-- **Notifications** — the optional quick-capture notification.
+- **Notifications** — the optional quick-capture notification. The Google Play version
+  does not have it and does not ask for this permission.
 - **Storage / folder access** — writing notes into the capture folder you
   select.
 

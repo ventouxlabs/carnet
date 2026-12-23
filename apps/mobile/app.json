@@ -3,7 +3,7 @@
     "name": "Carnet",
     "slug": "carnet",
     "scheme": "carnet",
-    "version": "0.13.2",
+    "version": "0.13.3",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
@@ -20,7 +20,7 @@
     "android": {
       "softwareKeyboardLayoutMode": "adjustResize",
       "package": "com.ventouxlabs.carnet",
-      "versionCode": 15,
+      "versionCode": 16,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#2C6155"
@@ -34,6 +34,11 @@
         "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.ACCESS_COARSE_LOCATION"
+      ],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
       ]
     },
     "plugins": [

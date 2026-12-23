@@ -35,6 +35,8 @@ set -e
 # APK — for Google Play uploads only. The keystore below then acts as the
 # Play *upload* key; Play App Signing re-signs what users download, so a
 # Play install can never upgrade a GitHub/Izzy APK install (and vice versa).
+# The bundle must be the Google Play variant (CARNET_CHANNEL=play at prebuild,
+# see plugins/releaseChannel.js); a GitHub-variant android/ folder is refused.
 # AABs aren't adb-installable, so the install step is skipped in this mode.
 BUILD_AAB=0
 if [ "${1:-}" = "--aab" ]; then
@@ -82,6 +84,21 @@ if [ ! -d "$ANDROID_DIR" ]; then
   echo "ERROR: $ANDROID_DIR doesn't exist." >&2
   echo "Run: cd $MOBILE_DIR && npx expo prebuild --platform android" >&2
   exit 1
+fi
+
+# ── variant check ────────────────────────────────────────────────────
+# Read what prebuild generated rather than the environment: android/ may have
+# been generated earlier with a different CARNET_CHANNEL.
+MANIFEST="$ANDROID_DIR/app/src/main/AndroidManifest.xml"
+if grep -q "notification.CaptureForegroundService" "$MANIFEST"; then
+  echo "Variant: GitHub"
+  if [ "$BUILD_AAB" -eq 1 ]; then
+    echo "ERROR: android/ holds the GitHub variant, which must not go to Google Play." >&2
+    echo "Run: cd $MOBILE_DIR && CARNET_CHANNEL=play npx expo prebuild --clean -p android" >&2
+    exit 1
+  fi
+else
+  echo "Variant: Google Play (no capture notification, no Android Auto)"
 fi
 
 # ── locate adb (only needed for the optional install at the end) ────
