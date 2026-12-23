@@ -232,7 +232,21 @@ describe('markdown round-trip fidelity (WYSIWYG Phase 2 gate)', () => {
 
     // Seeded and typed into as the app does: the editor's autolinker then links
     // plain domains and `.md` names, which must not reach the note.
-    it.each(['see README.md', '# See example.com', '- github.com/foo/bar', 'von müller.de', 'https://éx.com/日'])(
+    it.each([
+      'see README.md',
+      '# See example.com',
+      '- github.com/foo/bar',
+      'von müller.de',
+      'https://éx.com/日',
+      // It splits words at these as well as at spaces.
+      ...['…', '–', '—', '•', '‘', '’', '“', '”', '„', '\u200B', '\u200D'].flatMap((c) => [
+        `see README.md${c}`,
+        `see${c}README.md`,
+        `see ${c}README.md${c}`,
+      ]),
+      'Quelle: „example.com“',
+      'see github.com/foo/bar»',
+    ])(
       'an edit elsewhere leaves the plain word in %j alone',
       (first) => {
         const editor = new Editor({ extensions: EXTENSIONS, content: '' });

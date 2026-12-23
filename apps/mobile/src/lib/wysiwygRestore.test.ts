@@ -191,6 +191,18 @@ describe('restoreFromOriginal', () => {
     for (const e of [`${link}bar`, `foo${link}`, `!${link}`]) expect(r(`${w}\n`, `${e}\n`)).toBe(`${e}\n`);
   });
 
+  it('does not take part of a URL for a plain word', () => {
+    const e = '[https://a.io/x](https://a.io/x) [b.io](http://b.io)\n';
+    expect(r('https://a.io/x…b.io\n', e)).toBe(e);
+    expect(r('https://a.io/x…y <https://a.io/x>\n', '[https://a.io/x](https://a.io/x)\n')).toBe('<https://a.io/x>\n');
+  });
+
+  it('does not write a URL back where the next character would join it', () => {
+    const e = '[https://a.io](https://a.io)…\n';
+    expect(r('https://a.io\n', e)).toBe(e);
+    expect(r('https://a.io]\n', e)).toBe(e);
+  });
+
   // The editor's parser ends an email one character early before `-` or `_`.
   it.each([
     ['see me@x.com- ok\n', 'see [me@x.co](mailto:me@x.co)m- ok new', 'see me@x.com- ok new\n'],

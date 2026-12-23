@@ -80,10 +80,20 @@ const TRAILING_PUNCTUATION = /[?!.,:;*_'"~()&]*(?=[\s<]|$)/y;
 /** A host with a letters-only (or punycode) last label, and any path. */
 const DOMAIN = /^(?:[^\s\\/?#:.@]+\.)+(?:[^\s\d\\/?#:.@]{2,}|xn--[a-z0-9-]+)(?:[/?#:]|$)/i;
 const WORD_LINK = /^(?:(?:https?|ftps?|file):\/\/|mailto:|www\.|[^\s/:@]+@(?:[^\s/:@.]+\.)+[^\s/:@.]+$)/i;
-const WORD_OPENERS = /^(?:\\?[>([{"'“‘«*_~])*/;
-const WORD_CLOSERS = /[\]}”’»]|\\(?=\W)/g;
+/**
+ * What the autolinker splits words at (UNICODE_WHITESPACE_PATTERN in
+ * `@tiptap/extension-link`), plus the rest of `\s`. U+2000-U+2029 is more than
+ * spaces: it has the curly quotes, dashes, the bullet, the ellipsis and
+ * zero-width characters.
+ */
+const GAP = String.raw`\s\u0000-\u0020\u180E\u2000-\u2029`;
+const WORD = new RegExp(`[^${GAP}]+`, "g");
+const WORD_OPENERS = /^(?:\\?[>([{"'«*_~])*/;
+const WORD_CLOSERS = /[\]}]|\\(?=\W)/g;
+/** What may come right before a word link: an opener or a gap. */
+const BEFORE_WORD = new RegExp(`^[>([{"'«*_~${GAP}]?$`);
 /** What may follow a word link: escaped or plain closing punctuation, then a gap. */
-const AFTER_WORD = /(?:\\?[\])}"'”’»*_~?!.,:;])*(?=\s|$)/y;
+const AFTER_WORD = new RegExp(String.raw`(?:\\?[\])}"'»*_~?!.,:;])*(?=[${GAP}]|$)`, "y");
 
 /** `word` without the brackets, quotes and punctuation around it. */
 function wordCore(word: string): string {
@@ -232,6 +242,7 @@ function indexForms(original: string): FormIndex {
       addLink(target, BARE);
       index.bareInContext.add(bareKey(boundaryBefore(text, at, quoteEnds), target, gluedPart(tail)));
     };
+    let words = ""; // `text` with the URLs that `marked` links hidden
     let end = 0; // end of the last URL run; emails inside one are part of it
     URL_START.lastIndex = 0;
     for (let m = URL_START.exec(text); m; m = URL_START.exec(text)) {
@@ -239,13 +250,16 @@ function indexForms(original: string): FormIndex {
       scanEmails(text, end, m.index, addBare);
       URL_RUN.lastIndex = m.index;
       const run = URL_RUN.exec(text)![0];
-      addBare(trimUrl(run), m.index);
+      const url = trimUrl(run);
+      addBare(url, m.index);
+      words += text.slice(words.length, m.index) + CODE_MASK.repeat(url.length);
       end = m.index + run.length;
       URL_START.lastIndex = end;
     }
     scanEmails(text, end, text.length, addBare);
+    words += text.slice(words.length);
 
-    for (const [word] of text.matchAll(/\S+/g)) {
+    for (const [word] of words.matchAll(WORD)) {
       const core = wordCore(word);
       if (core.includes(CODE_MASK) || !(DOMAIN.test(core) || WORD_LINK.test(core))) continue;
       if ((index.links.get(core) ?? 0) & BARE) continue; // `marked` links this one
@@ -321,7 +335,7 @@ function wasBareHere(
 
 /** True when a link here stands as a word of its own, as the original's did. */
 function wasWord(boundary: string, text: string, end: number): boolean {
-  if (WORD_OPENERS.exec(boundary)![0] !== boundary) return false;
+  if (!BEFORE_WORD.test(boundary)) return false;
   AFTER_WORD.lastIndex = end;
   return AFTER_WORD.test(text);
 }
