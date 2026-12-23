@@ -274,7 +274,7 @@ SAF vault rewrites didn't truncate, so a shorter rewrite left the old file's tai
 stray text. Found on-device 2026-10-03; fixed by `patches/expo-file-system+19.0.23.patch`
 (`"wt"`) plus building expo-file-system from source (see CLAUDE.md, patches).
 
-- [x] **Manual scan for existing SAF tails** — Home offers an explicit, read-only scan
+- [x] **Manual scan for existing SAF tails** — Settings → Leftover text (on Home until 2026-12-23) offers an explicit, read-only scan
   for a conservative trailing-partial-line heuristic. It lists metadata-only candidates
   for manual review and never changes or caches a vault; run it in every affected vault.
   A repair can't know where the real content ends, so Carnet will not attempt one.

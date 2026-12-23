@@ -109,7 +109,8 @@ review. Its timing and byte-audit limits remain explicit.)_
 ## SAF shorter rewrite and historical-tail review
 
 _(device-only: real provider truncation and review-dialog interaction. Automated
-coverage: `npm -w @carnet/mobile test -- writerSaf vault safTailDetector HomeScreen`.
+coverage: `npm -w @carnet/mobile test -- writerSaf vault safTailDetector SafTailReviewSection`.
+The scan is under Settings → Leftover text; the checks below were done while it was on Home.
 The [2026-10-11 physical follow-up](session-handoffs/2026-10-11-pixel-10-fold-verification.md)
 used only disposable fixtures through Android's external-storage SAF provider.)_
 
