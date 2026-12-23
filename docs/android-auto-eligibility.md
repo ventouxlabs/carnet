@@ -70,6 +70,12 @@ Before any broad distribution claim, verify current Play policy with a real
 submission path and document the outcome. A policy rejection leaves the Android
 Auto component disabled/experimental and does not affect ordinary phone capture.
 
+**Decided 2026-12-23:** the Google Play build leaves this component out. Google's
+[car app quality rules](https://developer.android.com/docs/quality-guidelines/car-app-quality)
+say a messaging app "must receive incoming messages" and "must implement a peer-to-peer
+messaging service", and in open testing and production a failed car review blocks the
+whole app. The GitHub build keeps the pilot. See `apps/mobile/plugins/releaseChannel.js`.
+
 ## Sources
 
 - [Android for Cars overview — supported app categories](https://developer.android.com/training/cars)

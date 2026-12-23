@@ -11,6 +11,7 @@
 // disk but invisible to Search, which reads as "it vanished").
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Linking } from "react-native";
 import { PaperProvider } from "react-native-paper";
 
 import { carnetLight } from "../lib/theme";
@@ -345,6 +346,30 @@ describe("AskScreen", () => {
     );
     // Still latched: the write succeeded, so re-saving would duplicate it.
     expect(screen.getByText("Saved")).toBeTruthy();
+  });
+
+  it("reports an answer only after saying the form is public, with no note text in the link", async () => {
+    const openURL = vi.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+    renderScreen();
+    fireEvent.click(await screen.findByText("Report this answer"));
+
+    expect(await screen.findByText(/public form on GitHub/)).toBeTruthy();
+    expect(openURL).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("Open form"));
+    expect(openURL).toHaveBeenCalledTimes(1);
+    const url = decodeURIComponent(openURL.mock.calls[0][0]);
+    expect(url).toContain("github.com/ventouxlabs/carnet/issues/new");
+    expect(url).not.toContain("what about A?");
+    expect(url).not.toContain("You wrote about");
+    openURL.mockRestore();
+  });
+
+  it("offers no report button when there is no answer", async () => {
+    askVault.mockRejectedValue(new Error("provider down"));
+    renderScreen();
+    await waitFor(() => expect(screen.getByText("Try again")).toBeTruthy());
+    expect(screen.queryByText("Report this answer")).toBeNull();
   });
 
   it("does not call the model when no candidate body could be read", async () => {

@@ -143,6 +143,11 @@ jobs:
           ./gradlew :app:compileDebugKotlin --console=plain | tee gradle-output.log
           grep -Eq '^> Task :expo-file-system:compileDebugKotlin( |$)' gradle-output.log
 
+      # The Google Play build is the same code with one config plugin left out
+      # (plugins/releaseChannel.js). Last, because it regenerates android/.
+      - name: Google Play variant
+        run: apps/mobile/scripts/verify-play-prebuild.sh
+
   # Installable release APK attached to every run — download it from the
   # run's Artifacts. Signed with the shared release keystore (repo secrets
   # CARNET_KEYSTORE_*, mirrored locally at ~/.config/carnet/) so a

@@ -35,6 +35,8 @@ set -e
 # APK — for Google Play uploads only. The keystore below then acts as the
 # Play *upload* key; Play App Signing re-signs what users download, so a
 # Play install can never upgrade a GitHub/Izzy APK install (and vice versa).
+# The bundle must be the Google Play variant (CARNET_CHANNEL=play at prebuild,
+# see plugins/releaseChannel.js); a GitHub-variant android/ folder is refused.
 # AABs aren't adb-installable, so the install step is skipped in this mode.
 BUILD_AAB=0
 if [ "${1:-}" = "--aab" ]; then
@@ -83,6 +85,31 @@ if [ ! -d "$ANDROID_DIR" ]; then
   echo "Run: cd $MOBILE_DIR && npx expo prebuild --platform android" >&2
   exit 1
 fi
+
+# ── variant check ────────────────────────────────────────────────────
+# android/ may be left over from a prebuild for the other channel, so compare
+# what it holds with what was asked for: a bundle is always the Google Play
+# variant, an APK is the GitHub one unless CARNET_CHANNEL=play.
+WANT="${CARNET_CHANNEL:-github}"
+if [ "$BUILD_AAB" -eq 1 ]; then WANT="play"; fi
+MANIFEST="$ANDROID_DIR/app/src/main/AndroidManifest.xml"
+if [ ! -f "$MANIFEST" ]; then
+  HAVE="incomplete"
+elif ! grep -q "notification.CaptureForegroundService" "$MANIFEST"; then
+  HAVE="play"
+elif grep "android.permission.FOREGROUND_SERVICE\"" "$MANIFEST" | grep -q 'tools:node="remove"'; then
+  # A GitHub prebuild without --clean over a Play one: the service is back but
+  # its permissions are still removed, so turning the notification on crashes.
+  HAVE="mixed"
+else
+  HAVE="github"
+fi
+if [ "$HAVE" != "$WANT" ]; then
+  echo "ERROR: android/ holds the '$HAVE' variant, but this build needs '$WANT'." >&2
+  echo "Run: cd $MOBILE_DIR && CARNET_CHANNEL=$WANT npx expo prebuild --clean -p android" >&2
+  exit 1
+fi
+echo "Variant: $HAVE"
 
 # ── locate adb (only needed for the optional install at the end) ────
 if [ -n "${ANDROID_HOME:-}" ] && [ -x "${ANDROID_HOME}/platform-tools/adb" ]; then

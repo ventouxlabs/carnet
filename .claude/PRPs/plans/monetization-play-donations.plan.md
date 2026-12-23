@@ -32,9 +32,9 @@ Nothing here gates features; the FOSS distribution channels are unaffected.
       key, so the Play build's certificate differs from the pinned self-signed
       release fingerprint used on GitHub/Izzy. Users cannot cross-upgrade
       between channels — document this; it is expected, not a bug.
-- [ ] Complete the Data safety form (should be trivially clean: no data
-      collected/shared; declare user-configured endpoints) and content rating
-      questionnaire.
+- [ ] Complete the Data safety form and content rating questionnaire. "No data
+      collected" would be wrong: Google counts anything sent off the phone, and
+      notes go to the AI provider the user sets up.
 
 ### Repo work (agent-executable)
 
@@ -51,9 +51,19 @@ Nothing here gates features; the FOSS distribution channels are unaffected.
       `scripts/generate-feature-graphic.sh` (reproducible; Stamped Paper
       tokens + bundled Space Grotesk/Inter).
 - [x] **Store listing copy**: existing fastlane copy fits Play limits —
-      title 6/30, short description ~75/80, full description 2166/4000.
+      title 6/30, short description ~75/80, full description 2166/4000. The Play
+      listing needs its own full description: drop "or reply to a notification"
+      and the "free" wording.
 - [x] targetSdk verified from the prebuild chain: resolves to **36**
       (Expo SDK 54 default via ExpoModulesCorePlugin) — above Play's 35 floor.
+- [x] **Play variant** (2026-12-23): `CARNET_CHANNEL=play` at prebuild leaves out
+      the capture notification and the Android Auto entry, which Play review would
+      likely refuse. `build-release-apk.sh` refuses the wrong variant, and CI
+      checks the merged manifest with `verify-play-prebuild.sh`.
+      Build: `CARNET_CHANNEL=play npx expo prebuild --clean -p android`, then
+      `scripts/build-release-apk.sh --aab`.
+- [ ] When the listing is live: say in the website guides that the capture
+      notification is only in the GitHub version, and update "Get Carnet".
 - [x] **Docs**: README "Get Carnet" section added — three channels, pricing,
       cross-upgrade caveat, PRIVACY.md link.
 
@@ -87,5 +97,6 @@ waits on Sponsors/Liberapay enrollment.
 ## Non-goals
 
 - No license keys, feature flags, or entitlement checks anywhere.
-- No Play-exclusive features; the Play APK/AAB is functionally identical.
+- No Play-exclusive features. The Play build has less: no capture notification
+  and no Android Auto inbox.
 - No hosted paid service.

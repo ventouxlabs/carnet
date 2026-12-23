@@ -29,9 +29,11 @@
  * different set.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
-import { ActivityIndicator, Button, Snackbar, Text } from "react-native-paper";
+import { Linking, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Button, Portal, Snackbar, Text } from "react-native-paper";
 
+import { ReportAnswerDialog } from "../components/ReportAnswerDialog";
+import { answerReportUrl } from "../lib/externalLinks";
 import {
   disclosureLine,
   normalizeLeadingMarkdown,
@@ -271,6 +273,12 @@ export default function AskScreen({ route, navigation }: AskScreenProps) {
     [navigation, vaultContext],
   );
 
+  const [reporting, setReporting] = useState(false);
+  const openReportForm = useCallback(() => {
+    setReporting(false);
+    Linking.openURL(answerReportUrl()).catch(() => setError("Couldn't open a browser."));
+  }, []);
+
   return (
     <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -344,6 +352,18 @@ export default function AskScreen({ route, navigation }: AskScreenProps) {
             {disclosure}
           </Text>
         )}
+
+        {phase === "answered" && (
+          <Button
+            mode="text"
+            compact
+            icon="flag-outline"
+            onPress={() => setReporting(true)}
+            style={styles.report}
+          >
+            Report this answer
+          </Button>
+        )}
       </ScrollView>
 
       {phase === "answered" && (
@@ -372,6 +392,15 @@ export default function AskScreen({ route, navigation }: AskScreenProps) {
       >
         {toast ?? ""}
       </Snackbar>
+
+      <Portal>
+        <ReportAnswerDialog
+          theme={theme}
+          visible={reporting}
+          onCancel={() => setReporting(false)}
+          onOpenForm={openReportForm}
+        />
+      </Portal>
     </View>
   );
 }
@@ -384,5 +413,6 @@ const styles = StyleSheet.create({
   answer: { lineHeight: 24 },
   failed: { gap: spacing.lg, alignItems: "flex-start" },
   disclosure: { fontStyle: "italic" },
+  report: { alignSelf: "flex-start" },
   actions: { padding: spacing.lg, minHeight: MIN_TAP_TARGET },
 });

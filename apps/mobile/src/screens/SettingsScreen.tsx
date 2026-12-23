@@ -55,6 +55,7 @@ import { migratePreVaultNotes } from "../lib/vaultMigration";
 import { folderAfterProfileChange, hasPendingFolder } from "../lib/pendingCaptureFolder";
 import { DiscardFolderDialog } from "../components/DiscardFolderDialog";
 import { PromptOverridesSection } from "../components/PromptOverridesSection";
+import { AboutSection } from "../components/AboutSection";
 import { DiagnosticsSection } from "../components/DiagnosticsSection";
 import { SafTailReviewSection } from "../components/SafTailReviewSection";
 import { SettingsTransferSection } from "../components/SettingsTransferSection";
@@ -890,33 +891,31 @@ export default function SettingsScreen({ route }: Props = {}) {
           <VoiceSetupCheck />
         </View>
 
-        <View style={styles.notificationSection}>
-          <Text variant="titleMedium" style={styles.promptSectionTitle}>
-            Capture surfaces
-          </Text>
-          <List.Item
-            title="Persistent capture notification"
-            description={
-              form.persistentNotificationEnabled
-                ? "Always-on quick-capture row in the notification shade"
-                : "Off — turn on for one-tap capture from anywhere"
-            }
-            left={(p) => <List.Icon {...p} icon="bell-ring-outline" />}
-            right={() => (
-              <Switch
-                value={form.persistentNotificationEnabled}
-                onValueChange={handleToggleNotification}
-                disabled={!captureNotification.isAvailable()}
-              />
-            )}
-            style={styles.notificationRow}
-          />
-          {!captureNotification.isAvailable() ? (
-            <HelperText type="info" visible>
-              Requires a native build — rebuild via `npm run android` to enable.
-            </HelperText>
-          ) : null}
-        </View>
+        {/* Absent from the Google Play build, which leaves the native module out
+            (plugins/releaseChannel.js), and from Expo Go. */}
+        {captureNotification.isAvailable() ? (
+          <View style={styles.notificationSection}>
+            <Text variant="titleMedium" style={styles.promptSectionTitle}>
+              Capture surfaces
+            </Text>
+            <List.Item
+              title="Persistent capture notification"
+              description={
+                form.persistentNotificationEnabled
+                  ? "Always-on quick-capture row in the notification shade"
+                  : "Off — turn on for one-tap capture from anywhere"
+              }
+              left={(p) => <List.Icon {...p} icon="bell-ring-outline" />}
+              right={() => (
+                <Switch
+                  value={form.persistentNotificationEnabled}
+                  onValueChange={handleToggleNotification}
+                />
+              )}
+              style={styles.notificationRow}
+            />
+          </View>
+        ) : null}
 
         <PromptOverridesSection
           overrides={form.promptOverrides}
@@ -931,6 +930,8 @@ export default function SettingsScreen({ route }: Props = {}) {
         <DiagnosticsSection />
 
         <SafTailReviewSection />
+
+        <AboutSection onError={setPickerError} />
 
         <Button mode="contained" onPress={save} style={styles.save}>
           Save
