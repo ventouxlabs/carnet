@@ -208,7 +208,10 @@ describe('markdown round-trip fidelity (WYSIWYG Phase 2 gate)', () => {
 
     it('characterization: the editor rewrites several of these (so the guard matters)', () => {
       expect(roundTrip(CORPUS['script block'])).not.toContain('<script>');
-      expect(roundTrip(CORPUS['carnet pending pair'])).not.toContain('carnet:pending');
+      // tiptap 3.35.3 keeps comments as escaped text; earlier versions deleted them.
+      expect(roundTrip(CORPUS['carnet pending pair']).trimEnd()).toBe(
+        '&lt;!-- carnet:pending id=a1 --&gt;\n\nBody\n\n&lt;!-- /carnet:pending --&gt;',
+      );
       expect(roundTrip(CORPUS['wikilink']).trimEnd()).not.toBe(CORPUS['wikilink'].trimEnd());
       expect(roundTrip(CORPUS['footnote'])).not.toContain('[^1]: note');
       expect(roundTrip(CORPUS['callout'])).not.toContain('> [!note]');
