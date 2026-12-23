@@ -7,9 +7,9 @@ Roadmap item 7 (`crypto-js deprecated`, tracked in #237).
 **Owner's decision, 2026-12-22:** option A (`@noble/ciphers` and
 `@noble/hashes`, with randomness still from `expo-crypto`) under Strategy 1
 (same `carnet-q1` envelope, key derivation and construction). Phases 1 and 2
-are implemented; phase 2's device upgrade check is still open. Phase 3 has not
-started. The sections below up to "Phased rollout" are the proposal as decided
-on, so their "today" is crypto-js.
+are implemented; phase 2's device upgrade check passed 2026-12-23 on a Pixel 8 Pro
+(see `docs/smoke-test.md`). Phase 3 has not started. The sections below up to
+"Phased rollout" are the proposal as decided on, so their "today" is crypto-js.
 
 ## Summary
 
@@ -170,7 +170,7 @@ All new tests live next to the modules (`queueCrypto.test.ts`,
    - For phase 2: one vector starts with a byte order mark, which
      `TextDecoder` strips unless `ignoreBOM` is set.
 2. **Swap behind the same module API.** **Implemented; the device upgrade check
-   under "What needs a device" is still open.** One PR changing only the primitive
+   under "What needs a device" passed 2026-12-23.** One PR changing only the primitive
    calls inside `queueCrypto.ts` and `mdcrmCapturePackage.ts`. Phase-1 tests
    pass unmodified. Add the chosen library, verify Metro bundling, `mobile`
    and `mobile-android` CI, and bundle size.

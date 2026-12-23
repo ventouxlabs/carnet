@@ -304,12 +304,13 @@ _(automated coverage: `npm -w @carnet/mobile run verify:capture-flow` — queue 
 logic via `queue.test.ts`; the airplane-mode/force-quit device behavior
 itself is still manual)_
 
-- [ ] Put the phone in airplane mode (or stop the gateway). Capture an idea →
+- [x] Put the phone in airplane mode (or stop the gateway). Capture an idea →
       **Send**. The capture is buffered on-device (AsyncStorage, `lib/queue.ts`),
       surfaced as queued — **not** a wedged UI or a lost note.
-- [ ] Re-enable the network → the queue **drains automatically** and the note
-      lands in the vault.
-- [ ] Force-quit the app while a capture is queued → relaunch → the queue persists
+- [x] Re-enable the network → the queue **drains automatically** and the note
+      lands in the vault. (2026-12-23, Pixel 8 Pro: gateway stopped and restarted, app left
+      open; Home and an open note updated untouched.)
+- [x] Force-quit the app while a capture is queued → relaunch → the queue persists
       and drains on reconnect. No orphaned/partial file in the vault (atomic
       tmp+rename write).
 
@@ -320,6 +321,13 @@ the envelope, key handling, and the legacy-plaintext migration are unit-tested.
 The device check below exists because the unit tests stub `expo-crypto` and
 `expo-secure-store`: they cannot prove `getRandomBytesAsync` works under Hermes,
 nor that a real upgrade over real queued data survives.)_
+
+- [x] **crypto-js to `@noble` (2026-12-23, Pixel 8 Pro, Android 17):** with the published
+      v0.12.2 APK, queue an Idea, a Journal entry and a Contact and leave an Idea draft, all
+      with accents, Japanese and emoji. Upgrade in place to the CI release build of `ade9a3a`:
+      still 3 waiting, draft text identical, and the queue drained to the right notes.
+- [x] **Downgrade (same run):** queue an Idea and leave a draft in the new build, then install
+      v0.12.2 over it: the draft opens and the queued Idea drains.
 
 - [ ] **Install a build from before the encryption change**, capture 2-3 items
       while offline (airplane mode) so they sit in the queue, then **upgrade
@@ -332,8 +340,9 @@ nor that a real upgrade over real queued data survives.)_
 - [ ] On a dev build, inspect AsyncStorage: `carnet:queue:v1` and
       `carnet:capture_draft:v1:*` values start with `carnet-q1:` and contain no
       readable capture text.
-- [ ] Type into a capture form, background the app, force-stop it, relaunch →
-      the draft is restored (proves encrypt+decrypt round-trips on-device).
+- [x] Type into a capture form, background the app, force-stop it, relaunch →
+      the draft is restored (proves encrypt+decrypt round-trips on-device). (2026-12-23,
+      with an in-place upgrade between the stop and the relaunch.)
 
 ## Rich edit (WYSIWYG / RecentDetail)
 
@@ -342,20 +351,23 @@ across body-only edits via `markdownRoundTrip.test.ts`; the rich-editor guard th
 unsafe notes in the Markdown editor (`richEditorGuard.test.ts`); the unedited-save no-op
 (`wysiwygBaseline.test.ts`); restoring bare URLs, autolinks, wikilinks, callouts and the final
 newline on an edited save (`wysiwygRestore.test.ts`). These run against the tiptap serializer in
-node, NOT the TenTap WebView — the device boxes below are still unverified.)_
+node, NOT the TenTap WebView; boxes ticked below were checked on a Pixel 8 Pro, 2026-12-23,
+with the release build of `ade9a3a`.)_
 
 - [ ] Open a note from Recents → **RecentDetail**. The TenTap WYSIWYG editor loads
       the body; tags chip, geo chip, and attachments render.
-- [ ] Make an edit → **Save** → reload the file: the change persisted and the
+- [x] Make an edit → **Save** → reload the file: the change persisted and the
       frontmatter header is byte-intact (no block collapse — the #1 WYSIWYG
-      corruption mode).
-
-- [ ] Open a note that has none of the blocked constructs, change nothing, **Save**: the file's
+      corruption mode). The blank line after the header is dropped (see `TODO.md`).
+- [x] Focus a paragraph, Backspace, type, tick a task, insert an image, **Save**: all are in
+      the file, and plain `README.md` / `example.com` text elsewhere stays plain.
+- [x] Open a note that has none of the blocked constructs, change nothing, **Save**: the file's
       bytes and modification time are unchanged (no rewrite).
 - [ ] Open a note containing a table, raw HTML, a footnote or a reference link: it opens in the
       Markdown editor, not the rich editor.
 - [ ] Edit a note that contains a bare URL, an Obsidian `[[wikilink]]` and a `> [!note]`
-      callout, **Save**: all three are still written exactly as authored.
+      callout, **Save**: all three are still written exactly as authored. (2026-12-23: the
+      wikilink and callout were; a URL containing `_` was not, see `TODO.md`.)
 
 ## Note preview theming (dark / light)
 
