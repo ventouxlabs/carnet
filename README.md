@@ -33,7 +33,7 @@ Download the APK from the [latest release](https://github.com/ventouxlabs/carnet
 **Settings → Storage** so your notes land somewhere you can sync.
 
 GitHub is the only place to get Carnet today. It is not on F-Droid or
-[IzzyOnDroid](docs/fdroid/izzyondroid-submission.md), a paid Google Play listing is in
+[IzzyOnDroid](docs/fdroid/izzyondroid-submission.md), a free Google Play listing is in
 preparation, and there is no iOS version. A Play install and a GitHub install will be
 signed differently and cannot upgrade each other. The Play version will leave out the
 persistent capture notification and its Android Auto inbox.
