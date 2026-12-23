@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const fetchMock = vi.fn();
 globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-import { enhanceProse, enrichIdea, type ProviderConfig } from "./llmClient";
+import { askRetrospective, enhanceProse, enrichIdea, type ProviderConfig } from "./llmClient";
 import { parsePrefixesText } from "./settingsForm";
 
 const CONFIG: ProviderConfig = {
@@ -45,6 +45,13 @@ describe("custom Dataview prefixes through the LLM reply gate", () => {
     fetchMock.mockResolvedValueOnce(reply("Prose with `dv: y` inside."));
     const out = await enhanceProse("body", { ...CONFIG, inlineQueryPrefixes: ["dv:"] });
     expect(out.markdown).toContain("`inert: dv: y`");
+  });
+
+  // AskScreen re-sanitizes without options; the reply is already inert here.
+  it("applies to Ask answers before they reach the screen", async () => {
+    fetchMock.mockResolvedValueOnce(reply("Answer with `dv: z` inside."));
+    const out = await askRetrospective("q", [], { ...CONFIG, inlineQueryPrefixes: ["dv:"] });
+    expect(out.markdown).toContain("`inert: dv: z`");
   });
 
   it("always neutralizes the built-in prefixes", async () => {
