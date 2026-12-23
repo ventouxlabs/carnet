@@ -118,18 +118,22 @@ branches shipped (B2 folded via `visionModel`, gate passed 2026-07-12).
 
 ## Before the next release (after v0.12.2)
 
-Merged 2026-12-23 on green CI and adversarial review, but not yet run on a phone:
+Merged 2026-12-23 on green CI and adversarial review, then checked the same day on a Pixel 8 Pro
+(Android 17) with the release-signed CI build of `ade9a3a` and a local stand-in for the LLM
+gateway. Details: `docs/smoke-test.md`.
 
-- [ ] **Queue encryption moved to `@noble`** (#333) — run the upgrade check in
-  `.claude/PRPs/plans/crypto-js-replacement.plan.md` ("What needs a device") first, on a
-  disposable install or with the queued data backed up: `drainQueue` still removes a row that
-  fails to decrypt with a readable key. Phase 3, removing `crypto-js`, belongs
-  in a later release than phase 2.
-- [ ] **Open screens refresh, and the queue retries while the app is open** (#332).
-- [ ] **Rich editor on tiptap 3.35.3** (#334, rebuilt bundle) in the real WebView: open, type,
-  Backspace after focus, task lists, images, save round-trip.
-- [ ] **Rich editor restore** (#329) in the real WebView: a plain `README.md` or `example.com`
-  in an untouched paragraph must stay plain text after an edited save.
+- [x] **Queue encryption moved to `@noble`** (#333) — three captures and a draft sealed by the
+  published v0.12.2 APK, all with non-ASCII text, survived an in-place upgrade; the queue drained
+  to the right notes. v0.12.2 also opened a row and a draft written by the new build. Phase 3,
+  removing `crypto-js`, belongs in a later release than phase 2.
+- [x] **Open screens refresh, and the queue retries while the app is open** (#332) — Home and an
+  open note both updated untouched.
+- [x] **Rich editor on tiptap 3.35.3** (#334) in the real WebView: open, type, Backspace after
+  focus, tick a task, insert an image, save.
+- [x] **Rich editor restore** (#329) in the real WebView: `README.md` and `example.com` in an
+  untouched paragraph stayed plain text. Two flaws found, listed below.
+
+Not run on a phone: an unreadable encryption key (#337, #338); only the automated tests cover it.
 
 ## Known defects from the 2026-12-23 reviews
 
@@ -140,6 +144,11 @@ Merged 2026-12-23 on green CI and adversarial review, but not yet run on a phone
   That flag keeps the retry timer from using up a capture's 10 attempts.
 - [ ] **Sanitizer: a fence that ends with its list item can leave a live inline query**, e.g.
   a `- ` item opening a fence, then `foo` + fence, then `= y` + fence. Default prefixes, older than #328.
+- [ ] **Rich editor: a bare URL containing `_` is not restored** on an edited save.
+  `https://example.org/a_b` becomes `[https://example.org/a\_b](https://example.org/a_b)`, because
+  the escaped label no longer matches. Same target. `restoreFromOriginal` in v0.12.2 does the same.
+- [ ] **Rich editor: an edited save drops the blank line between frontmatter and body.** Seen on
+  the phone 2026-12-23; not checked on v0.12.2.
 
 ## Landed, pending on-device verification
 
@@ -255,8 +264,8 @@ delete constructs. State on main, all pinned by `markdownRoundTrip.test.ts` fixt
 - **Cosmetic normalizations still applied on an edited save:** bullet marker (`*`/`+` to `-`),
   emphasis marker, setext headings to ATX, `1)` lists to `1.`, `[X]` to `[x]`, loose lists
   tightened, indented and tilde code blocks, underscore and `<` escaping.
-- **Device checks still owed:** the rich editor on the real TenTap WebView (all of the above is
-  tested against the serializer in node), dark/light preview blockquote/rule/code borders
+- **Device checks still owed:** the guard list above on the real TenTap WebView (basic editing and
+  the restore step were checked there 2026-12-23), dark/light preview blockquote/rule/code borders
   (#302), a long-citation tap (#219/#306), and the offline device items above.
 
 ## SAF rewrite truncation — merged (#229, `929de967`), physical follow-ups open
