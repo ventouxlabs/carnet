@@ -145,6 +145,7 @@ vi.mock("../lib/captureDraft", () => ({
   loadDraft: vi.fn(async () => null),
   saveDraft: vi.fn(async () => {}),
   clearDraft: vi.fn(async () => {}),
+  releaseDraft: vi.fn(),
 }));
 
 vi.mock("../lib/queue", () => ({
@@ -608,6 +609,27 @@ describe("CaptureScreen — Edit during enrichment", () => {
     await waitFor(() => expect(screen.getByDisplayValue("my idea")).toBeTruthy());
     expect(navigation.goBack).not.toHaveBeenCalled();
     expect(screen.queryByText("Saved")).toBeNull();
+  });
+
+  it("idea: a draft that becomes readable during a re-edit stays out of the saved note", async () => {
+    vi.mocked(loadDraft).mockResolvedValueOnce("locked");
+    vi.mocked(enrichIdeaInPlace).mockReturnValueOnce(
+      deferred<never>().promise as ReturnType<typeof enrichIdeaInPlace>,
+    );
+    renderScreen();
+    const input = await screen.findByPlaceholderText("What's on your mind?");
+    fireEvent.change(input, { target: { value: "my idea" } });
+    fireEvent.click(screen.getByText("Save"));
+    await waitFor(() => expect(writeRawIdea).toHaveBeenCalled());
+    vi.mocked(loadDraft).mockResolvedValue({ text: "OLD", transcript: "", ocrText: "", savedAt: 1 });
+    try {
+      fireEvent.click(await screen.findByText("Edit"));
+      await screen.findByDisplayValue("my idea");
+      await new Promise((r) => setTimeout(r, 2300)); // one retry interval
+      expect(screen.getByDisplayValue("my idea")).toBeTruthy();
+    } finally {
+      vi.mocked(loadDraft).mockResolvedValue(null);
+    }
   });
 
   it("idea: resubmitting after Edit overwrites the same file instead of writing a twin", async () => {
@@ -1570,6 +1592,25 @@ describe("CaptureScreen (journal) — offline", () => {
     // Nothing to resume, so the words are captured again rather than lost.
     await waitFor(() => expect(saveRawJournalOffline).toHaveBeenCalledTimes(1));
     enriching.resolve({ kind: "cancelled" });
+  });
+
+  it("a draft that becomes readable while the saved entry is re-edited stays out of it", async () => {
+    vi.mocked(loadDraft).mockResolvedValueOnce("locked");
+    await captureJournalOffline("walked to the office");
+    vi.mocked(finishJournalEntry).mockReturnValueOnce(
+      deferred<Awaited<ReturnType<typeof finishJournalEntry>>>().promise,
+    );
+    fireEvent.click(screen.getByText("Enrich"));
+    await waitFor(() => expect(finishJournalEntry).toHaveBeenCalled());
+    vi.mocked(loadDraft).mockResolvedValue({ text: "", transcript: "OLD", ocrText: "", savedAt: 1 });
+    try {
+      fireEvent.click(await screen.findByText("Edit"));
+      await screen.findByDisplayValue("walked to the office");
+      await new Promise((r) => setTimeout(r, 2300)); // one retry interval
+      expect(screen.getByDisplayValue("walked to the office")).toBeTruthy();
+    } finally {
+      vi.mocked(loadDraft).mockResolvedValue(null);
+    }
   });
 
   it("Edit tapped DURING Enrich restores the saved words and resumes the same entry", async () => {

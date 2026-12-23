@@ -10,7 +10,7 @@
 
 import { useEffect, useState } from "react";
 
-import { loadDraft, saveDraft } from "./captureDraft";
+import { loadDraft, releaseDraft, saveDraft } from "./captureDraft";
 import type { CapturePhase } from "./captureDisplay";
 import { resolveActiveProvider, UNKNOWN_PROVIDER_LABEL } from "./llmProviders";
 import { getSettings } from "./settings";
@@ -18,7 +18,17 @@ import type { CaptureMode } from "./storage";
 import { captureVaultContext } from "./vaultContext";
 import { DEFAULT_VAULT_PROFILE_ID } from "./vaultProfiles";
 
-export function useCaptureForm(mode: CaptureMode, phase: CapturePhase) {
+/** How often to try again to read a draft whose encryption key was unavailable. */
+const LOCKED_DRAFT_RETRY_MS = 2_000;
+
+/** A draft that arrives late goes before what was typed meanwhile; both are kept. */
+function withLateDraft(stored: string, typed: string): string {
+  if (stored.trim().length === 0) return typed;
+  return typed.trim().length === 0 ? stored : `${stored}\n\n${typed}`;
+}
+
+/** `editingSaved`: the form holds a note or entry that is already in the vault. */
+export function useCaptureForm(mode: CaptureMode, phase: CapturePhase, editingSaved = false) {
   const [text, setText] = useState("");
   const [transcript, setTranscript] = useState("");
   const [ocrText, setOcrText] = useState("");
@@ -42,9 +52,13 @@ export function useCaptureForm(mode: CaptureMode, phase: CapturePhase) {
   // the next keystroke. The guard also stops the empty first render from
   // wiping a stored draft before it loads.
   const [draftLoaded, setDraftLoaded] = useState(false);
+  // A draft is stored but could not be read yet. Autosave stays off: it would
+  // replace (or, with an empty form, delete) words the user has not seen.
+  const [draftLocked, setDraftLocked] = useState(false);
   const [draftProfileId, setDraftProfileId] = useState(DEFAULT_VAULT_PROFILE_ID);
   useEffect(() => {
     let cancelled = false;
+    let locked = false;
     // A draft belongs to the vault that was active when this capture form was
     // opened. Read Settings before touching its storage key so switching to
     // Work never restores a half-written Personal note.
@@ -59,10 +73,16 @@ export function useCaptureForm(mode: CaptureMode, phase: CapturePhase) {
             resolveActiveProvider(settings.llmProviders, settings.activeProviderId).label,
           );
         }
-        return loadDraft(mode, profileId);
+        return loadDraft(mode, profileId).then((draft) => ({ draft, profileId }));
       })
-      .then((draft) => {
-        if (cancelled || !draft) return;
+      .then(({ draft, profileId }) => {
+        if (cancelled) return;
+        if (draft === "locked") {
+          locked = true;
+          return;
+        }
+        releaseDraft(mode, profileId);
+        if (!draft) return;
         // Only fill fields the user hasn't already typed into (e.g. a fast
         // dictation landing before the async load resolves).
         setText((cur) => cur || draft.text);
@@ -73,12 +93,39 @@ export function useCaptureForm(mode: CaptureMode, phase: CapturePhase) {
       // finally below still unlatches draft persistence either way.
       .catch(() => undefined)
       .finally(() => {
-        if (!cancelled) setDraftLoaded(true);
+        if (cancelled) return;
+        setDraftLocked(locked);
+        setDraftLoaded(!locked);
       });
     return () => {
       cancelled = true;
     };
   }, [mode]);
+
+  // Only while typing a new capture: a draft must not land in a form that is being
+  // submitted, nor in a saved note being edited. It then waits for the next visit.
+  useEffect(() => {
+    if (!draftLocked || phase !== "input" || editingSaved) return;
+    let done = false;
+    const timer = setInterval(() => {
+      void loadDraft(mode, draftProfileId).then((draft) => {
+        if (done || draft === "locked") return;
+        done = true;
+        if (draft) {
+          setText((cur) => withLateDraft(draft.text, cur));
+          setTranscript((cur) => withLateDraft(draft.transcript, cur));
+          setOcrText((cur) => withLateDraft(draft.ocrText, cur));
+        }
+        releaseDraft(mode, draftProfileId);
+        setDraftLocked(false);
+        setDraftLoaded(true);
+      });
+    }, LOCKED_DRAFT_RETRY_MS);
+    return () => {
+      done = true;
+      clearInterval(timer);
+    };
+  }, [draftLocked, draftProfileId, editingSaved, mode, phase]);
 
   useEffect(() => {
     if (!draftLoaded || phase !== "input") return;

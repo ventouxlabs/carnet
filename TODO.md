@@ -133,10 +133,6 @@ Merged 2026-12-23 on green CI and adversarial review, but not yet run on a phone
 
 ## Known defects from the 2026-12-23 reviews
 
-- [ ] **An unreadable key can also cost a capture draft.** `loadDraft` returns null when the key
-  cannot be read, and the capture form's autosave then removes the stored draft because the form
-  is empty (from reading `captureDraft.ts` and `useCaptureForm.ts`). The queue had the same
-  problem and now keeps its rows: `QueueKeyUnavailableError` in `queueCrypto.ts`.
 - [ ] **Short race when editing a day file as its entry drains** (#332). Tapping Edit between
   the entry being written and the change signal starts from the raw text, so Save restores the
   `carnet:pending` markers with no queue row left. "Finish AI cleanup" still works.

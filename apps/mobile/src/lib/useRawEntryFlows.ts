@@ -15,7 +15,7 @@
  * unchanged. The screen's tests are the contract.
  */
 
-import { useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 
 import { clearDraft } from "./captureDraft";
 import type { CapturePhase } from "./captureDisplay";
@@ -44,6 +44,12 @@ export interface SavedJournalEntry {
   tags: string[];
   location: string | null;
   places: Place[];
+}
+
+/** A raw Journal entry being rewritten: its day file and its marker id. */
+export interface EditingJournalEntry {
+  date: string;
+  id: string;
 }
 
 /** What the flows read and write on the screen. Everything here is owned by
@@ -75,6 +81,9 @@ export interface RawEntryFlowDeps {
   savedFilepath: string | null;
   editingFilepath: string | null;
   setEditingFilepath: Dispatch<SetStateAction<string | null>>;
+  /** Set by Edit on a saved raw entry: the next Send rewrites THAT entry's words
+   * in the day file and enriches it in place, rather than appending a new one. */
+  setEditingJournal: Dispatch<SetStateAction<EditingJournalEntry | null>>;
   providerLabel: string;
   draftProfileId: string;
   // Race-guard refs shared with the Idea/Note flows.
@@ -102,7 +111,8 @@ export function useRawEntryFlows(deps: RawEntryFlowDeps) {
     mode, text, setText, ocrText, setOcrText, transcript, setTranscript, tags, setTags,
     location, setLocation, places, setPlaces, setPhase, setError, setDegradedReason,
     setEnrichNotice, setEnrichPending, setSavedFilepath, setQueueDepth, savedFilepath,
-    editingFilepath, setEditingFilepath, providerLabel, draftProfileId, submitGenerationRef,
+    editingFilepath, setEditingFilepath, setEditingJournal, providerLabel,
+    draftProfileId, submitGenerationRef,
     attemptVaultContextRef, recordCaptureRef, rawCreatedAtRef, persistAttachments,
     clearStagedAttachmentsAndMeta, clearStagedMeta, finishSaveFirst,
   } = deps;
@@ -121,9 +131,6 @@ export function useRawEntryFlows(deps: RawEntryFlowDeps) {
   // write a second copy.
   const journalWriteRef = useRef<Promise<{ date: string; id: string }> | null>(null);
   const personWriteRef = useRef<Promise<{ filepath: string }> | null>(null);
-  // Set by Edit on a saved raw entry: the next Send rewrites THAT entry's words
-  // in the day file and enriches it in place, rather than appending a new one.
-  const [editingJournal, setEditingJournal] = useState<{ date: string; id: string } | null>(null);
 
   /** Enrich, for a raw Person note saved offline. Same shape as the Idea
    * path above: baseline first, then the bytes at that baseline, then a guarded
@@ -442,8 +449,6 @@ export function useRawEntryFlows(deps: RawEntryFlowDeps) {
   };
 
   return {
-    editingJournal,
-    setEditingJournal,
     savePersonOffline,
     resubmitPersonEdit,
     saveJournalOffline,
