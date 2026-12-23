@@ -2,7 +2,7 @@
 
 Tracking deferred v0.3 scope and known issues.
 
-**Last reconciled against git history: 2026-12-23 (baseline `cc7c591`, main after #333; last release v0.13.1).** This file had drifted before (see
+**Last reconciled against git history: 2026-12-23 (baseline `cc7c591`, main after #333; last release v0.13.2).** This file had drifted before (see
 prior reconciliation history in git blame) — items were listed as deferred after they had
 already shipped. When planning from it, re-verify anything you're about to act on (`git
 log --oneline --all | grep -i <topic>`, or look for the module it names); a stale

@@ -1,0 +1,3 @@
+- Picking a capture folder now saves it at once and shows where notes go. Earlier notes move in with it.
+- Home asks for a folder until you pick one, and saved notes say if they are only inside Carnet.
+- Adding a second vault has its own button, so it is not mistaken for the main folder.
