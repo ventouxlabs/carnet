@@ -1,12 +1,15 @@
 /**
- * Keeps the queue drain off a saved raw Journal entry while Capture has it open.
+ * Keeps the queue drain off saved raw Journal entries while Capture has one open,
+ * a day file is being edited, or a Karakeep export is about to write one back.
  *
  * Unlike a note, a day-file entry has no baseline to guard it: the drain replaces
  * whatever is between the entry's markers. If that happens while the user is
  * rewriting the words, Save no longer finds the entry and adds a second one; if a
- * slow reply lands after Save, it replaces the new words with the old ones.
+ * slow reply lands after Save, it replaces the new words with the old ones. The
+ * other two write a whole day file from an earlier copy, which would bring the raw
+ * entry back after its queue row is gone.
  *
- * In memory: it only has to outlive the screen that took it.
+ * In memory: it only has to outlive the screen or export that took it.
  */
 
 import { useEffect } from "react";

@@ -92,11 +92,13 @@ vi.mock("../lib/dispatcher", () => ({
   enrichNote: vi.fn(),
   enrichJournal: vi.fn(),
   enrichPerson: vi.fn(),
+  FALLBACK_PROVIDER_FIELD: "fallback",
   isPermanentError: () => false,
   isNotConfiguredError: () => false,
   isInsecureTransportError: () => false,
 }));
 vi.mock("../lib/pendingSync", () => ({
+  enqueuePendingExport: async () => {},
   getPendingExportCount: async () => 0,
   subscribePendingSyncChanges: () => () => {},
 }));
@@ -105,6 +107,20 @@ vi.mock("../voice/VoiceButton", async () => {
   const { forwardRef } = await import("react");
   return { VoiceButton: forwardRef(() => null) };
 });
+vi.mock("../components/PhotoAttachModal", () => ({ PhotoAttachModal: () => null }));
+vi.mock("react-native-markdown-display", () => ({ default: ({ children }: { children?: string }) => children }));
+vi.mock("expo-av", () => ({ Audio: { Sound: { createAsync: vi.fn() } } }));
+vi.mock("expo-sharing", () => ({ isAvailableAsync: async () => false, shareAsync: vi.fn() }));
+vi.mock("../lib/karakeepExport", () => ({
+  pushNoteAttachments: async () => ({ error: null, imageUrlByRel: new Map(), unsupportedFilenames: [] }),
+}));
+vi.mock("../lib/karakeep", () => ({
+  attachTags: async () => {},
+  createTextBookmark: vi.fn(),
+  updateTextBookmark: vi.fn(),
+  KarakeepError: class KarakeepError extends Error {},
+}));
+vi.mock("../components/WysiwygEditor", () => ({ WysiwygEditor: () => null }));
 vi.mock("../components/CardScannerModal", () => ({ CardScannerModal: () => null }));
 vi.mock("../voice/VoiceReadinessBanner", () => ({ VoiceReadinessBanner: () => null }));
 vi.mock("../lib/startupTiming", () => ({ reportColdStart: () => {} }));
@@ -115,10 +131,13 @@ vi.mock("@react-navigation/native", async () => {
 
 import CaptureScreen from "./CaptureScreen";
 import HomeScreen from "./HomeScreen";
+import RecentDetailScreen from "./RecentDetailScreen";
 import SearchScreen from "./SearchScreen";
 import TagBrowserScreen from "./TagBrowserScreen";
 import TodosScreen from "./TodosScreen";
-import { enrichJournal } from "../lib/dispatcher";
+import { enrichIdea, enrichJournal } from "../lib/dispatcher";
+import { saveRawJournalEntry } from "../lib/journalRawEntry";
+import { createTextBookmark } from "../lib/karakeep";
 import { drainQueue, enqueue, getQueueDepth } from "../lib/queue";
 import { recordCapture } from "../lib/storage";
 import { refreshActiveVault } from "../lib/vaultRefreshService";
@@ -405,5 +424,91 @@ describe("a saved Journal entry being edited on the open Capture screen", () => 
     expect(entries()).toEqual([]);
     expect(dayFile()).toContain("new words");
     expect(await getQueueDepth()).toBe(2);
+  });
+});
+
+describe("a Journal day file open in the note screen", () => {
+  type Reply = Awaited<ReturnType<typeof enrichJournal>>;
+  const dayPath = () => `${dir}/Journal/2026-12-03.md`;
+  const dayFile = () => mem.files.get(dayPath()) ?? "";
+
+  /** One offline entry waiting in the day file, open on the note screen. */
+  async function openDay(settings: object = {}) {
+    mem.settings = { ...settingsFor(dir), richEditorOptIn: false, karakeepUrl: "", ...settings };
+    vi.mocked(enrichJournal).mockReset().mockImplementation(
+      async ({ transcript }) => ({ markdown: `AI<${transcript}>\n`, model: "t" }) as Reply,
+    );
+    const { id } = await saveRawJournalEntry(
+      { date: "2026-12-03", text: "old words", refs: [], tags: [], location: null },
+      { profileId: "default", rootUri: dir },
+    );
+    await enqueue({
+      mode: "journal", transcript: "old words", notes: "", date: "2026-12-03", pendingEntryId: id,
+      vaultContext: { profileId: "default", rootUri: dir },
+    });
+    mount(RecentDetailScreen as never, {
+      entry: { id: "j", mode: "journal", title: "Day", filepath: dayPath(), createdAt: 1 },
+      vaultContext: { profileId: "default", rootUri: dir },
+    });
+    await screen.findByText(/old words/);
+    await settle();
+  }
+  const retry = () => act(async () => { await drainQueue({ background: true }); });
+
+  // Markdown editor only: the entry's marker comments keep the rich one closed.
+  it("a retry during an edit waits for Save, then finishes the entry", async () => {
+    await openDay();
+    fireEvent.click(screen.getByLabelText("Edit note"));
+    const box = await screen.findByDisplayValue(/old words/);
+    fireEvent.change(box, { target: { value: `${dayFile()}\nextra line\n` } });
+    await retry();
+    expect(dayFile()).toContain("carnet:pending");
+    expect(await getQueueDepth()).toBe(1);
+
+    fireEvent.click(screen.getByText("Save"));
+    await screen.findByLabelText("Edit note");
+    await retry();
+    expect(await getQueueDepth()).toBe(0);
+    expect(dayFile()).toContain("AI<old words>");
+    expect(dayFile()).toContain("extra line");
+    expect(dayFile()).not.toContain("carnet:pending");
+  });
+
+  it("a retry during a Karakeep export does not lose the finished entry", async () => {
+    await openDay({ karakeepUrl: "https://k.test" });
+    let answer!: (b: { id: string }) => void;
+    vi.mocked(createTextBookmark).mockReturnValueOnce(new Promise((r) => { answer = r; }) as never);
+    render(<PaperProvider theme={carnetLight}>{headerRights.at(-1)?.()}</PaperProvider>);
+    fireEvent.click(screen.getByLabelText("More actions"));
+    fireEvent.click(await screen.findByText("Send to Karakeep"));
+    await waitFor(() => expect(createTextBookmark).toHaveBeenCalled());
+    await retry();
+    await act(async () => { answer({ id: "b1" }); });
+    await waitFor(() => expect(dayFile()).toContain("karakeepId: b1"));
+    await settle();
+    await retry();
+    expect(await getQueueDepth()).toBe(0);
+    expect(dayFile()).toContain("AI<old words>");
+    expect(dayFile()).not.toContain("carnet:pending");
+  });
+
+  it("an edit opened while the pass is still on a later capture starts from the finished entry", async () => {
+    await openDay();
+    let answer!: () => void;
+    vi.mocked(enrichIdea).mockReturnValueOnce(new Promise((r) => {
+      answer = () => r({ markdown: "# Later\n", model: "t" } as never);
+    }));
+    await enqueue({ mode: "idea", text: "later", vaultContext: { profileId: "default", rootUri: dir } });
+    const pass = drainQueue({ background: true });
+    await waitFor(() => expect(dayFile()).toContain("AI<old words>"));
+    await settle();
+    fireEvent.click(screen.getByLabelText("Edit note"));
+    const box = await screen.findByDisplayValue(/old words/) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: `${box.value}\nextra line\n` } });
+    fireEvent.click(screen.getByText("Save"));
+    await screen.findByLabelText("Edit note");
+    await act(async () => { answer(); await pass; });
+    expect(dayFile()).toContain("extra line");
+    expect(dayFile()).not.toContain("carnet:pending");
   });
 });

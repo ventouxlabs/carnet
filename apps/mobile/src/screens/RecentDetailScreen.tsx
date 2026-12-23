@@ -92,6 +92,7 @@ import { MIN_TAP_TARGET, useCarnetTheme } from "../lib/theme";
 import { useKarakeepExport } from "../lib/useKarakeepExport";
 import { useNoteAudioPlayer } from "../lib/useNoteAudioPlayer";
 import { useNoteEditSession } from "../lib/useNoteEditSession";
+import { useJournalEntryHold } from "../lib/journalEntryHold";
 import { useOpenNoteUpdates } from "../lib/useVaultDataChanges";
 import {
   loadCachedNoteIndex,
@@ -590,6 +591,10 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
       setMissing(false);
     },
   });
+
+  // Save writes the whole day file back from the draft: a drain that finished a
+  // raw entry meanwhile would be undone, with no queue row left to redo it.
+  useJournalEntryHold(entry.mode === "journal" && edit.editMode);
 
   // Link a related note INTO this one as a persisted [[wikilink]] under a
   // "## Related" section. The insert is pure + deduped (insertRelatedLink); the

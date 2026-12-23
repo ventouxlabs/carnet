@@ -384,10 +384,11 @@ function legacyQueueContext(settings: Awaited<ReturnType<typeof getSettings>>): 
  *     a limit (queueBackoff.ts), and the pass goes on: a capture that always
  *     fails must not hold up the ones behind it.
  *
- * Any pass leaves a raw Journal entry alone while Capture has it open
+ * Any pass leaves a raw Journal entry alone while a screen is working on it
  * (journalEntryHold.ts); the row stays queued.
  *
- * Open screens are told once, after the pass, if it changed anything.
+ * Open screens are told once, after the pass, if it changed anything — and
+ * straight away for each raw Journal entry finished in its day file.
  */
 export async function drainQueue(opts: { background?: boolean } = {}): Promise<void> {
   if (_draining) return;
@@ -420,6 +421,11 @@ export async function drainQueue(opts: { background?: boolean } = {}): Promise<v
         changed = true;
         vaults.push(drained.vaultContext);
         await indexDrainedNote(drained);
+        // The rest of the pass can take minutes. A day file on screen has to show
+        // this entry now: an edit begun on the old text would undo it on Save.
+        if (payload.mode === "journal" && payload.pendingEntryId) {
+          publishVaultDataChange({ vaults: [drained.vaultContext], queue: true });
+        }
       } catch (e: unknown) {
         // Blank OmniRoute URL: every remaining row would fail identically.
         // Stop the pass and leave all rows intact — do NOT burn retry attempts
@@ -514,7 +520,7 @@ async function drainSaveFirstText(
 }
 
 /** Process a single queued payload: enrich + write to disk. Null when it was
- * left for a later pass because Capture has the entry open. */
+ * left for a later pass because Journal entries are held. */
 async function processRow(payload: QueuePayload): Promise<DrainedRow | null> {
   // Legacy rows have no context. Their pre-profile settings root is normalized
   // to the default registration, not reinterpreted as whichever profile the
