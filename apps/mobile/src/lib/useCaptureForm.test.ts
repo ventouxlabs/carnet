@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./settings", () => ({ getSettings: vi.fn() }));
@@ -26,7 +26,11 @@ beforeEach(() => {
   vi.mocked(saveDraft).mockResolvedValue(undefined);
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  // Or a hook left mounted fires its pending autosave during a later test.
+  cleanup();
+  vi.useRealTimers();
+});
 
 const render = (phase: CapturePhase = "input") =>
   renderHook((p: CapturePhase) => useCaptureForm("idea", p), { initialProps: phase });
