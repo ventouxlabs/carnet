@@ -1,9 +1,9 @@
 /**
  * How often the unattended queue retry (queueRetry.ts) may re-send one capture.
  *
- * A request that left the device and then timed out or came back 5xx may have
- * been a billed model call, and against a reachable provider the same row can
- * fail that way forever. So each row gets a widening wait after every such
+ * A send that then timed out, came back 5xx or malformed, or could not be written
+ * to the vault may have been a billed model call, and the same row can fail that
+ * way forever. So each row gets a widening wait after every such
  * failure and, after the last one, no more unattended sends in this app process.
  *
  * It is NOT a failure count: the row keeps its attempts and stays "waiting", and

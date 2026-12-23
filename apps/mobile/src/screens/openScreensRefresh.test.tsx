@@ -101,6 +101,11 @@ vi.mock("../lib/pendingSync", () => ({
   subscribePendingSyncChanges: () => () => {},
 }));
 vi.mock("../lib/pendingSyncRunner", () => ({ drainPendingKarakeepExports: async () => {} }));
+vi.mock("../voice/VoiceButton", async () => {
+  const { forwardRef } = await import("react");
+  return { VoiceButton: forwardRef(() => null) };
+});
+vi.mock("../components/CardScannerModal", () => ({ CardScannerModal: () => null }));
 vi.mock("../voice/VoiceReadinessBanner", () => ({ VoiceReadinessBanner: () => null }));
 vi.mock("../lib/startupTiming", () => ({ reportColdStart: () => {} }));
 vi.mock("@react-navigation/native", async () => {
@@ -108,11 +113,13 @@ vi.mock("@react-navigation/native", async () => {
   return { useFocusEffect: (cb: () => void | (() => void)) => useEffect(() => cb(), [cb]) };
 });
 
+import CaptureScreen from "./CaptureScreen";
 import HomeScreen from "./HomeScreen";
 import SearchScreen from "./SearchScreen";
 import TagBrowserScreen from "./TagBrowserScreen";
 import TodosScreen from "./TodosScreen";
-import { drainQueue, enqueue } from "../lib/queue";
+import { enrichJournal } from "../lib/dispatcher";
+import { drainQueue, enqueue, getQueueDepth } from "../lib/queue";
 import { recordCapture } from "../lib/storage";
 import { refreshActiveVault } from "../lib/vaultRefreshService";
 
@@ -337,5 +344,66 @@ describe("an open screen after the capture queue drains", () => {
     await act(async () => { release(); await scan; });
     await settle();
     expect(screen.getByText("Enriched body")).toBeTruthy();
+  });
+});
+
+describe("a saved Journal entry being edited on the open Capture screen", () => {
+  type Reply = Awaited<ReturnType<typeof enrichJournal>>;
+  const reply = (words: string): Reply => ({ markdown: `AI<${words}>\n`, model: "t" }) as Reply;
+  const dayFile = () => [...mem.files].find(([k]) => k.startsWith(`${dir}/Journal/`))?.[1] ?? "";
+  const entries = () => dayFile().match(/AI<[^>]*>/g) ?? [];
+
+  /** Save "old words" offline, then leave the saved screen's Enrich hanging. */
+  async function savedOffline() {
+    vi.mocked(enrichJournal).mockReset().mockRejectedValueOnce(new Error("offline"));
+    mount(CaptureScreen as never, { mode: "journal" });
+    fireEvent.change(await screen.findByPlaceholderText("Transcript — speak or type"), { target: { value: "old words" } });
+    fireEvent.click(screen.getByText("Save"));
+    await screen.findByText("Enrich");
+    expect(dayFile()).toContain("old words");
+  }
+  async function enrichThenEdit() {
+    vi.mocked(enrichJournal).mockReturnValueOnce(new Promise(() => {}));
+    const calls = vi.mocked(enrichJournal).mock.calls.length;
+    fireEvent.click(screen.getByText("Enrich"));
+    await waitFor(() => expect(enrichJournal).toHaveBeenCalledTimes(calls + 1));
+    fireEvent.click(await screen.findByText("Edit"));
+    fireEvent.change(await screen.findByDisplayValue("old words"), { target: { value: "new words" } });
+    vi.mocked(enrichJournal).mockImplementation(async ({ transcript }) => reply(transcript));
+  }
+
+  it("a retry during the edit leaves the entry alone, so Save does not add a second one", async () => {
+    await savedOffline();
+    await enrichThenEdit();
+    await act(async () => { await drainQueue({ background: true }); });
+    expect(entries()).toEqual([]);
+    expect(await getQueueDepth()).toBe(1);
+
+    fireEvent.click(screen.getByText("Save"));
+    await waitFor(() => expect(entries()).toEqual(["AI<new words>"]));
+    expect(dayFile()).not.toContain("old words");
+
+    // Once the edit is over the leftover row drains, without another entry.
+    cleanup();
+    await drainQueue({ background: true });
+    expect(await getQueueDepth()).toBe(0);
+    expect(entries()).toEqual(["AI<new words>"]);
+  });
+
+  it("drops a retry reply for the old words that was already on its way", async () => {
+    await savedOffline();
+    let answer!: (r: Reply) => void;
+    vi.mocked(enrichJournal).mockReturnValueOnce(new Promise((r) => { answer = r; }));
+    const pass = drainQueue({ background: true });
+    await waitFor(() => expect(enrichJournal).toHaveBeenCalledTimes(2));
+    await enrichThenEdit();
+    // Saving the edit fails offline again: the new words wait in the day file.
+    vi.mocked(enrichJournal).mockReset().mockRejectedValueOnce(new Error("offline"));
+    fireEvent.click(screen.getByText("Save"));
+    await screen.findByText("Enrich");
+    await act(async () => { answer(reply("old words")); await pass; });
+    expect(entries()).toEqual([]);
+    expect(dayFile()).toContain("new words");
+    expect(await getQueueDepth()).toBe(2);
   });
 });

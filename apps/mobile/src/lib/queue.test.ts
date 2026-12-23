@@ -206,6 +206,7 @@ import {
   getQueueDepth,
   drainQueue,
   listQueueRows,
+  MAX_AUTO_RETRY_ATTEMPTS,
 } from "./queue";
 import { getSettings } from "./settings";
 import { HttpError } from "./httpClient";
@@ -462,12 +463,31 @@ describe("drainQueue", () => {
       expect(rows()).toEqual([]);
     });
 
-    it("a failure that is not an outage still counts", async () => {
+    it.each([
+      ["an empty or malformed 200 reply", () => new HttpError("returned an empty or malformed response", 200)],
+      ["an HTML page instead of JSON", () => new SyntaxError("Unexpected token <")],
+      ["a failed vault write", () => new Error("write failed")],
+    ])("staying open through %s does not use up the captures' attempts", async (_name, error) => {
       const { enrichIdea } = await import("./llmClient");
-      vi.mocked(enrichIdea).mockReset().mockRejectedValue(new Error("write failed"));
+      vi.mocked(enrichIdea).mockReset().mockImplementation(async () => { throw error(); });
+      two();
+      await stayOpen(24);
+      expect((await sent()).filter((t) => t === "one")).toHaveLength(MAX_UNATTENDED_SENDS);
+      expect(rows().map((r) => r.attempts)).toEqual([0, 0]);
+
+      vi.mocked(enrichIdea).mockResolvedValue({ markdown: "# T\n", model: "t" });
+      await drainQueue();
+      expect(rows()).toEqual([]);
+    });
+
+    it("a 4xx still fails the capture at once", async () => {
+      const { enrichIdea, isPermanentError } = await import("./llmClient");
+      vi.mocked(enrichIdea).mockReset().mockRejectedValue(new HttpError("bad key", 401));
+      vi.mocked(isPermanentError).mockReturnValue(true);
       two();
       await drainQueue({ background: true });
-      expect(rows().map((r) => r.attempts)).toEqual([1, 1]);
+      vi.mocked(isPermanentError).mockReturnValue(false);
+      expect(rows().map((r) => r.attempts)).toEqual([MAX_AUTO_RETRY_ATTEMPTS, MAX_AUTO_RETRY_ATTEMPTS]);
     });
   });
 
@@ -776,7 +796,7 @@ describe("drainQueue", () => {
       await drainQueue();
 
       expect(vi.mocked(enrichPendingJournalEntry)).toHaveBeenCalledWith(
-        { date: "2026-12-03", id: "k3x9a-q7w2" },
+        { date: "2026-12-03", id: "k3x9a-q7w2", shouldApply: expect.any(Function) },
         expect.objectContaining({ profileId: expect.any(String) }),
       );
       expect(vi.mocked(appendJournal)).not.toHaveBeenCalled();

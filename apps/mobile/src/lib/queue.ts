@@ -56,6 +56,7 @@ import {
 } from "./writer";
 import { mergeUserTags } from "./tags";
 import { applyEnrichedPerson, RAW_NOTE_MARKER_FIELDS } from "./personInPlace";
+import { watchJournalHold } from "./journalEntryHold";
 import { enrichPendingJournalEntry } from "./journalRawEntry";
 import { upsertFrontmatterField } from "./frontmatter";
 import { HttpError } from "./httpClient";
@@ -378,9 +379,13 @@ function legacyQueueContext(settings: Awaited<ReturnType<typeof getSettings>>): 
  * timer, so an outage must not use up the attempts of captures that are fine:
  *   - Provider known to be unreachable (pre-flight, nothing sent) → end the pass;
  *     it costs the row nothing and the rows behind it would meet the same answer.
- *   - Any other network failure or a 5xx → the row waits longer before its next
- *     unattended send, up to a limit (queueBackoff.ts), and the pass goes on: a
- *     capture that always times out must not hold up the ones behind it.
+ *   - Any other failure except a 4xx (timeout, 5xx, malformed reply, failed
+ *     vault write) → the row waits longer before its next unattended send, up to
+ *     a limit (queueBackoff.ts), and the pass goes on: a capture that always
+ *     fails must not hold up the ones behind it.
+ *
+ * Any pass leaves a raw Journal entry alone while Capture has it open
+ * (journalEntryHold.ts); the row stays queued.
  *
  * Open screens are told once, after the pass, if it changed anything.
  */
@@ -408,6 +413,7 @@ export async function drainQueue(opts: { background?: boolean } = {}): Promise<v
 
       try {
         const drained = await processRow(payload);
+        if (drained === null) continue;
         // Success: remove from queue
         await removeRow(row.id);
         backoff.forget(row.id);
@@ -425,12 +431,10 @@ export async function drainQueue(opts: { background?: boolean } = {}): Promise<v
         // change that until Settings do, so it takes the same break rather
         // than burning attempts down to a permanent failure.
         if (isNotConfiguredError(e) || isInsecureTransportError(e)) break;
-        if (opts.background && e instanceof HttpError) {
-          if (e.unreachable) break;
-          if (e.status === 0 || e.status >= 500) {
-            backoff.recordFailure(row.id);
-            continue;
-          }
+        if (opts.background && !isPermanentError(e)) {
+          if (e instanceof HttpError && e.unreachable) break;
+          backoff.recordFailure(row.id);
+          continue;
         }
         const raw = e instanceof Error ? e.message : String(e);
         const msg = sanitizeError(raw);
@@ -509,8 +513,9 @@ async function drainSaveFirstText(
   return (await write(slug, md, root)).filepath;
 }
 
-/** Process a single queued payload: enrich + write to disk. */
-async function processRow(payload: QueuePayload): Promise<DrainedRow> {
+/** Process a single queued payload: enrich + write to disk. Null when it was
+ * left for a later pass because Capture has the entry open. */
+async function processRow(payload: QueuePayload): Promise<DrainedRow | null> {
   // Legacy rows have no context. Their pre-profile settings root is normalized
   // to the default registration, not reinterpreted as whichever profile the
   // user selected after upgrading.
@@ -526,10 +531,13 @@ async function processRow(payload: QueuePayload): Promise<DrainedRow> {
     // error propagates (drainQueue classifies the row from it); `missing` and
     // `empty` are terminal, not failures — a thrown error would burn retry
     // attempts on a row that can never succeed.
+    const shouldApply = watchJournalHold();
+    if (!shouldApply) return null;
     const outcome = await enrichPendingJournalEntry(
-      { date: payload.date, id: payload.pendingEntryId },
+      { date: payload.date, id: payload.pendingEntryId, shouldApply },
       vaultContext,
     );
+    if (outcome.kind === "cancelled") return null;
     if (outcome.kind === "updated") filepath = outcome.filepath;
   } else if (payload.mode === "journal") {
     const result = await enrichJournal(
