@@ -102,8 +102,9 @@ export interface VaultFs {
 
 /** file:// backend — direct paths inside the app sandbox or a legacy raw path. */
 /**
- * Throw unless `base64` is well-formed standard-alphabet base64 (ASCII
- * whitespace ignored, padding optional but, if present, correct). The patched
+ * Throw unless `base64` is well-formed standard-alphabet base64 (space,
+ * tab, CR and LF ignored, no other whitespace; padding optional but, if
+ * present, correct). The patched
  * native write opens a truncating stream BEFORE decoding, so a decode failure
  * would leave a zero-byte file; validating here fails before any native call.
  * Single linear pass, no regex backtracking, safe on multi-MB strings.
@@ -116,7 +117,7 @@ export function assertValidBase64(base64: unknown): asserts base64 is string {
   let pad = 0; // trailing '=' chars seen
   for (let i = 0; i < base64.length; i++) {
     const c = base64.charCodeAt(i);
-    if (c === 32 || c === 9 || c === 10 || c === 13 || c === 12 || c === 11) continue;
+    if (c === 32 || c === 9 || c === 10 || c === 13) continue;
     if (c === 61) {
       pad++;
       count++;
