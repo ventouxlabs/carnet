@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sync with your computer · Carnet</title>
+<meta name="description" content="Use Syncthing to copy Carnet's Markdown folder between your Android phone and your Obsidian vault.">
+<meta property="og:title" content="Sync with your computer · Carnet">
+<meta property="og:description" content="Use Syncthing to copy Carnet's Markdown folder between your Android phone and your Obsidian vault.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ventouxlabs.github.io/carnet/guides/sync.html">
+<meta property="og:image" content="https://ventouxlabs.github.io/carnet/img/social.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://ventouxlabs.github.io/carnet/guides/sync.html">
+<link rel="icon" href="../img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="brand" href="../index.html"><img src="../img/icon.svg" alt="" width="32" height="32">Carnet</a>
+<nav aria-label="Main"><a href="../guides/index.html">Guides</a><a href="https://github.com/ventouxlabs/carnet">Source</a><a class="btn small" href="https://github.com/ventouxlabs/carnet/releases/latest">Download</a></nav></header>
+<main id="main">
+<article class="guide"><p class="crumb"><a href="index.html">Guides</a></p>
+<h1>Sync with your computer</h1>
+<p class="lede">Carnet writes files and leaves the copying to you. This guide uses Syncthing, which is free and sends files directly between your devices.</p>
+<p>Before you start, <a href="getting-started.html">pick a folder in Carnet</a>. The private folder it uses at first cannot be synced.</p>
+<h2>1. Install Syncthing on both devices</h2>
+<ul><li><strong>Computer:</strong> download it from <a href="https://syncthing.net/downloads/">syncthing.net</a>. Its page opens at <code>http://localhost:8384</code>.</li>
+<li><strong>Phone:</strong> install <a href="https://f-droid.org/packages/com.github.catfriend1.syncthingfork/">Syncthing-Fork from F-Droid</a>. The original Syncthing app for Android was retired in 2024.</li></ul>
+<p>In Android's settings, set the battery use of Syncthing-Fork to <strong>Unrestricted</strong>, or Android may stop it in the background.</p>
+<h2>2. Pair them</h2>
+<ol><li>On the phone, show the device ID as a QR code.</li><li>On the computer, choose <strong>Add Remote Device</strong> and enter that ID.</li><li>Accept the request on the phone.</li></ol>
+<h2>3. Share the folder</h2>
+<ol><li>On the phone, add the folder you picked in Carnet, for example <code>Documents/Carnet</code>, and share it with the computer.</li>
+<li>On the computer, accept the folder and set its path to a folder inside your vault, for example <code>~/Obsidian/Carnet</code>.</li>
+<li>Leave the folder type as <strong>Send &amp; Receive</strong> on both sides, so edits and ticked tasks travel both ways.</li></ol>
+<h2>4. Check it</h2>
+<p>Save an idea on the phone. When both devices are online it should appear in <code>Ideas/</code> on the computer.</p>
+<h2>If both sides change the same note</h2>
+<p>Syncthing keeps both versions and names one of them <code>sync-conflict</code>. Carnet leaves those copies out of search and shows a banner on Home so you can review them.</p>
+<h2>Other sync tools</h2>
+<p>Any tool that keeps an ordinary Android folder in step should work. We have only tested Syncthing.</p>
+<p class="next">Next: <a href="ai.html">Choose an AI provider</a></p></article>
+</main>
+<footer><div class="wrap"><p>Carnet is free software under the AGPL-3.0, made by Ventoux Labs. It is not affiliated with Obsidian or Syncthing.</p>
+<p class="links"><a href="../guides/index.html">Guides</a><a href="https://github.com/ventouxlabs/carnet/blob/main/PRIVACY.md">Privacy policy</a><a href="https://github.com/ventouxlabs/carnet/issues">Report a problem</a><a href="https://github.com/ventouxlabs/carnet">Source code</a></p></div></footer>
+</body>
+</html>

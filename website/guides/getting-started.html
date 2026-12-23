@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Get started · Carnet</title>
+<meta name="description" content="Install Carnet on Android, choose where notes are saved and make your first capture.">
+<meta property="og:title" content="Get started · Carnet">
+<meta property="og:description" content="Install Carnet on Android, choose where notes are saved and make your first capture.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ventouxlabs.github.io/carnet/guides/getting-started.html">
+<meta property="og:image" content="https://ventouxlabs.github.io/carnet/img/social.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://ventouxlabs.github.io/carnet/guides/getting-started.html">
+<link rel="icon" href="../img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="brand" href="../index.html"><img src="../img/icon.svg" alt="" width="32" height="32">Carnet</a>
+<nav aria-label="Main"><a href="../guides/index.html">Guides</a><a href="https://github.com/ventouxlabs/carnet">Source</a><a class="btn small" href="https://github.com/ventouxlabs/carnet/releases/latest">Download</a></nav></header>
+<main id="main">
+<article class="guide"><p class="crumb"><a href="index.html">Guides</a></p>
+<h1>Get started</h1>
+<p class="lede">You need an Android phone running Android 7 or newer. An AI provider and a sync tool can wait until later.</p>
+<h2>1. Install the app</h2>
+<ol><li>On the phone, open the <a href="https://github.com/ventouxlabs/carnet/releases/latest">latest release</a> and download the file ending in <code>.apk</code>.</li>
+<li>Open it. Android asks whether your browser may install apps. Allow it, then go back and tap <strong>Install</strong>.</li></ol>
+<p>Carnet does not update itself. Download the next release and open it to update; your notes and settings stay. An app such as <a href="https://github.com/ImranR98/Obtainium">Obtainium</a> can watch GitHub releases for you.</p>
+<details><summary>Check that the APK is genuine</summary><p>Every release is signed with the same certificate. With the Android build tools installed, run:</p>
+<pre tabindex="0"><code>apksigner verify --print-certs carnet-vX.Y.Z.apk</code></pre>
+<p>The SHA-256 digest should be:</p><pre tabindex="0"><code>e5f5ed37e098e0da7b09a59734845b21c986a18d1994bbdb670d01e3c7a3eaf7</code></pre></details>
+<h2>2. Pick a folder</h2>
+<div class="with"><div><p>Until you pick a folder, notes stay in Carnet's private storage, where sync tools cannot reach them and uninstalling deletes them.</p>
+<ol><li>Open <strong>Settings</strong> and scroll to <strong>Storage</strong>.</li>
+<li>Tap <strong>Pick folder</strong> and choose or create a folder, for example <code>Documents/Carnet</code>.</li>
+<li>Tap <strong>Use this folder</strong>, then <strong>Allow</strong>.</li>
+<li>Scroll to the bottom of Settings and tap <strong>Save</strong>.</li></ol>
+<p>Use the button and not the text field. Typing a path does not give the app permission to read it. Notes you made earlier move into the folder when you save.</p></div>
+<figure class="phone"><img src="../img/storage.webp" alt="The Storage section of Settings, with the capture folder set to Documents/Carnet and the Pick folder button" width="672" height="1496" loading=lazy></figure></div>
+<h2>3. Save a first note</h2>
+<ol><li>On the home screen, tap <strong>New idea</strong>.</li><li>Type or dictate something and tap <strong>Save</strong>.</li></ol>
+<p>The note is now a Markdown file in <code>Ideas/</code>. Without an AI provider it holds just your words, and Carnet tells you that enrichment is not set up.</p>
+<p>For other kinds of capture, tap <strong>More</strong>. Journal and Contact need <a href="ai.html">an AI provider</a> before they can save.</p>
+<h2>Uninstalling</h2>
+<p>Uninstalling removes settings, saved keys, drafts and anything waiting to be sent. Files in the folder you picked are not touched.</p>
+<p class="next">Next: <a href="sync.html">Sync with your computer</a></p></article>
+</main>
+<footer><div class="wrap"><p>Carnet is free software under the AGPL-3.0, made by Ventoux Labs. It is not affiliated with Obsidian or Syncthing.</p>
+<p class="links"><a href="../guides/index.html">Guides</a><a href="https://github.com/ventouxlabs/carnet/blob/main/PRIVACY.md">Privacy policy</a><a href="https://github.com/ventouxlabs/carnet/issues">Report a problem</a><a href="https://github.com/ventouxlabs/carnet">Source code</a></p></div></footer>
+</body>
+</html>
