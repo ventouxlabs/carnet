@@ -105,41 +105,44 @@ export default function TagBrowserScreen({ navigation }: Props) {
   const updatedLabel = formatUpdatedLabel(builtAt);
 
   return (
-    <ScrollView
-      contentContainerStyle={isEmpty ? styles.center : styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-    >
-      {isEmpty && (
-        <Text variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
-          No tags yet — add tags when you capture.
-        </Text>
-      )}
+    <View style={styles.screen}>
+      <ScrollView
+        testID="tags-scroll"
+        contentContainerStyle={isEmpty ? styles.center : styles.content}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      >
+        {isEmpty && (
+          <Text variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
+            No tags yet — add tags when you capture.
+          </Text>
+        )}
 
-      {!isEmpty && updatedLabel && (
-        <Text variant="labelSmall" style={[styles.updated, { color: theme.colors.onSurfaceVariant }]}>
-          {updatedLabel}
-        </Text>
-      )}
+        {!isEmpty && updatedLabel && (
+          <Text variant="labelSmall" style={[styles.updated, { color: theme.colors.onSurfaceVariant }]}>
+            {updatedLabel}
+          </Text>
+        )}
 
-      {tagEntries.map((entry, index) => (
-          <View key={entry.tag}>
-            {index > 0 && <Divider />}
-            <List.Item
-              title={`#${entry.tag}`}
-              // Land in Search pre-filtered — one browse surface for
-              // "notes carrying this tag" instead of a parallel list here.
-              onPress={() => navigation.navigate("Search", { tag: entry.tag })}
-              left={(props) => <List.Icon {...props} icon="tag-outline" />}
-              right={() => (
-                <Text variant="labelLarge" style={[styles.count, { color: theme.colors.primary }]}>
-                  {entry.count}
-                </Text>
-              )}
-            />
-          </View>
-        ))}
+        {tagEntries.map((entry, index) => (
+            <View key={entry.tag}>
+              {index > 0 && <Divider />}
+              <List.Item
+                title={`#${entry.tag}`}
+                // Land in Search pre-filtered — one browse surface for
+                // "notes carrying this tag" instead of a parallel list here.
+                onPress={() => navigation.navigate("Search", { tag: entry.tag })}
+                left={(props) => <List.Icon {...props} icon="tag-outline" />}
+                right={() => (
+                  <Text variant="labelLarge" style={[styles.count, { color: theme.colors.primary }]}>
+                    {entry.count}
+                  </Text>
+                )}
+              />
+            </View>
+          ))}
+      </ScrollView>
 
-
+      {/* Outside the ScrollView, so a long tag list cannot push it off screen. */}
       <Snackbar
         visible={refreshError !== null}
         onDismiss={() => setRefreshError(null)}
@@ -147,11 +150,12 @@ export default function TagBrowserScreen({ navigation }: Props) {
       >
         {refreshError ?? ""}
       </Snackbar>
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1 },
   center: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   content: { paddingVertical: 8 },
   updated: { paddingHorizontal: 16, paddingBottom: 4 },

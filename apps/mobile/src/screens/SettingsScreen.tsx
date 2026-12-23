@@ -486,369 +486,373 @@ export default function SettingsScreen() {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <Banner
-        visible={showBanner}
-        actions={[
-          {
-            label: "OK, got it",
-            onPress: handleDismissBanner,
-          },
-        ]}
-        icon="information"
-      >
-        navetted has been replaced by OmniRoute. Configure your OmniRoute key
-        below to continue capturing.
-      </Banner>
+    <View style={styles.screen}>
+      <ScrollView testID="settings-scroll" contentContainerStyle={styles.content}>
+        <Banner
+          visible={showBanner}
+          actions={[
+            {
+              label: "OK, got it",
+              onPress: handleDismissBanner,
+            },
+          ]}
+          icon="information"
+        >
+          navetted has been replaced by OmniRoute. Configure your OmniRoute key
+          below to continue capturing.
+        </Banner>
 
-      {/* Appearance — light/dark follows the OS unless pinned here. Applies
-          instantly (no Save tap); persisted via themePreference, not the
-          settings blob, so App.tsx can read it at cold start. */}
-      <Text variant="titleMedium">Appearance</Text>
-      <SegmentedButtons
-        value={themePreference.preference}
-        onValueChange={(v) =>
-          themePreference.setPreference(v as ThemePreference)
-        }
-        buttons={[
-          { value: "system", label: "System", icon: "theme-light-dark" },
-          { value: "light", label: "Light", icon: "white-balance-sunny" },
-          { value: "dark", label: "Dark", icon: "weather-night" },
-        ]}
-        style={{ marginBottom: spacing.sm }}
-      />
+        {/* Appearance — light/dark follows the OS unless pinned here. Applies
+            instantly (no Save tap); persisted via themePreference, not the
+            settings blob, so App.tsx can read it at cold start. */}
+        <Text variant="titleMedium">Appearance</Text>
+        <SegmentedButtons
+          value={themePreference.preference}
+          onValueChange={(v) =>
+            themePreference.setPreference(v as ThemePreference)
+          }
+          buttons={[
+            { value: "system", label: "System", icon: "theme-light-dark" },
+            { value: "light", label: "Light", icon: "white-balance-sunny" },
+            { value: "dark", label: "Dark", icon: "weather-night" },
+          ]}
+          style={{ marginBottom: spacing.sm }}
+        />
 
-      <LlmProviderSection theme={theme} onError={setPickerError} />
+        <LlmProviderSection theme={theme} onError={setPickerError} />
 
-      <Text variant="titleMedium" style={styles.sectionTitle}>
-        Storage
-      </Text>
-      {vaultProfiles && (
-        <>
-          <HelperText type="info" visible>
-            Vault profiles only register folders in Carnet. Removing one never deletes or moves its files.
-          </HelperText>
-          {vaultProfiles.profiles.map((profile) => (
-            <List.Item
-              key={profile.id}
-              title={profile.name}
-              description={captureFolderLabel(profile.rootUri) || "App sandbox folder"}
-              onPress={() => {
-                // Re-selecting the active vault keeps the draft, so no prompt.
-                if (profile.id === vaultProfiles.activeProfileId) void switchVault(profile.id);
-                else confirmFolderDiscard(() => void switchVault(profile.id));
-              }}
-              right={() => profile.id === vaultProfiles.activeProfileId ? <Text>Active</Text> : null}
+        <Text variant="titleMedium" style={styles.sectionTitle}>
+          Storage
+        </Text>
+        {vaultProfiles && (
+          <>
+            <HelperText type="info" visible>
+              Vault profiles only register folders in Carnet. Removing one never deletes or moves its files.
+            </HelperText>
+            {vaultProfiles.profiles.map((profile) => (
+              <List.Item
+                key={profile.id}
+                title={profile.name}
+                description={captureFolderLabel(profile.rootUri) || "App sandbox folder"}
+                onPress={() => {
+                  // Re-selecting the active vault keeps the draft, so no prompt.
+                  if (profile.id === vaultProfiles.activeProfileId) void switchVault(profile.id);
+                  else confirmFolderDiscard(() => void switchVault(profile.id));
+                }}
+                right={() => profile.id === vaultProfiles.activeProfileId ? <Text>Active</Text> : null}
+              />
+            ))}
+            {vaultProfiles.profiles.length > 1 && (
+              <Button
+                mode="text"
+                compact
+                onPress={() => confirmFolderDiscard(() => void removeVault(vaultProfiles.activeProfileId))}
+              >
+                Remove active profile
+              </Button>
+            )}
+            <TextInput
+              {...caretProps(theme)}
+              label="New vault name"
+              accessibilityLabel="New vault name"
+              mode="outlined"
+              value={newVaultName}
+              onChangeText={setNewVaultName}
             />
-          ))}
-          {vaultProfiles.profiles.length > 1 && (
+            <TextInput
+              {...caretProps(theme)}
+              label="New vault folder"
+              accessibilityLabel="New vault folder"
+              mode="outlined"
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={newVaultRoot}
+              onChangeText={setNewVaultRoot}
+              placeholder="(app sandbox folder by default)"
+            />
+            {Platform.OS === "android" && (
+              <Button
+                mode="text"
+                icon="folder-open"
+                compact
+                onPress={() => void pickNewVaultFolder()}
+              >
+                Pick new vault folder
+              </Button>
+            )}
+            <Button mode="text" compact onPress={() => void addVault()}>
+              Add vault profile
+            </Button>
+          </>
+        )}
+        <HelperText type="info" visible>
+          Where notes are saved — point this at your Syncthing-watched vault
+          folder so captures sync to your workstation.
+        </HelperText>
+        <TextInput
+          {...caretProps(theme)}
+          label="Capture folder"
+          mode="outlined"
+          autoCapitalize="none"
+          autoCorrect={false}
+          value={captureFolderLabel(form.captureFolderPath)}
+          onChangeText={(v) => update({ captureFolderPath: v })}
+          placeholder="(app sandbox folder by default)"
+        />
+        <HelperText type="info" visible>
+          Tap Pick folder to choose through the Android system picker — that
+          grants Carnet access to the folder, and is the reliable way to use
+          shared storage (e.g. a Syncthing folder). A typed path only works
+          where the app can already read, which on current Android it usually
+          can&apos;t. Carnet creates Ideas/, Journal/, Notes/, People/, Photos/
+          directly inside the chosen folder — pick the folder you want those to
+          live in, not the parent.
+        </HelperText>
+        <View style={styles.folderRow}>
+          <Button
+            mode="text"
+            icon="folder-open"
+            compact
+            onPress={pickCaptureFolder}
+            style={styles.folderBtn}
+          >
+            Pick folder
+          </Button>
+          {form.captureFolderPath.length > 0 && (
             <Button
               mode="text"
               compact
-              onPress={() => confirmFolderDiscard(() => void removeVault(vaultProfiles.activeProfileId))}
+              onPress={() => update({ captureFolderPath: "" })}
+              style={styles.folderBtn}
             >
-              Remove active profile
+              Reset to default
             </Button>
           )}
+        </View>
+
+        <View style={styles.notificationSection}>
+          <Text variant="titleMedium" style={styles.promptSectionTitle}>
+            Karakeep
+          </Text>
+          <HelperText type="info" visible>
+            Export notes to a self-hosted Karakeep instance. Leave the URL blank
+            to hide the "Send to Karakeep" action.
+          </HelperText>
           <TextInput
             {...caretProps(theme)}
-            label="New vault name"
-            accessibilityLabel="New vault name"
-            mode="outlined"
-            value={newVaultName}
-            onChangeText={setNewVaultName}
-          />
-          <TextInput
-            {...caretProps(theme)}
-            label="New vault folder"
-            accessibilityLabel="New vault folder"
+            label="Karakeep URL"
             mode="outlined"
             autoCapitalize="none"
             autoCorrect={false}
-            value={newVaultRoot}
-            onChangeText={setNewVaultRoot}
-            placeholder="(app sandbox folder by default)"
+            keyboardType="url"
+            value={form.karakeepUrl}
+            onChangeText={(v) => update({ karakeepUrl: v })}
           />
-          {Platform.OS === "android" && (
+          <HelperText type="info" visible>
+            Karakeep base URL — must start with https:// (e.g.
+            https://karakeep.example.com). The /api/v1 path is added automatically.
+          </HelperText>
+
+          <TextInput
+            {...caretProps(theme)}
+            label={apiKeyFieldLabel(
+              "Karakeep API key",
+              karakeepKeyConfigured,
+              pendingKarakeepKey.length,
+            )}
+            mode="outlined"
+            autoCapitalize="none"
+            autoCorrect={false}
+            secureTextEntry
+            placeholder={apiKeyFieldPlaceholder(
+              karakeepKeyConfigured,
+              "Generate in Karakeep → User Settings → API Keys",
+            )}
+            value={pendingKarakeepKey}
+            onChangeText={setPendingKarakeepKey}
+          />
+          <HelperText type="info" visible>
+            Stored in the secure keychain. The existing key is never shown again.
+          </HelperText>
+          {karakeepKeyConfigured && (
             <Button
               mode="text"
-              icon="folder-open"
               compact
-              onPress={() => void pickNewVaultFolder()}
+              onPress={clearKarakeepKey}
+              style={styles.clearKey}
             >
-              Pick new vault folder
+              Clear key
             </Button>
           )}
-          <Button mode="text" compact onPress={() => void addVault()}>
-            Add vault profile
-          </Button>
-        </>
-      )}
-      <HelperText type="info" visible>
-        Where notes are saved — point this at your Syncthing-watched vault
-        folder so captures sync to your workstation.
-      </HelperText>
-      <TextInput
-        {...caretProps(theme)}
-        label="Capture folder"
-        mode="outlined"
-        autoCapitalize="none"
-        autoCorrect={false}
-        value={captureFolderLabel(form.captureFolderPath)}
-        onChangeText={(v) => update({ captureFolderPath: v })}
-        placeholder="(app sandbox folder by default)"
-      />
-      <HelperText type="info" visible>
-        Tap Pick folder to choose through the Android system picker — that
-        grants Carnet access to the folder, and is the reliable way to use
-        shared storage (e.g. a Syncthing folder). A typed path only works
-        where the app can already read, which on current Android it usually
-        can&apos;t. Carnet creates Ideas/, Journal/, Notes/, People/, Photos/
-        directly inside the chosen folder — pick the folder you want those to
-        live in, not the parent.
-      </HelperText>
-      <View style={styles.folderRow}>
-        <Button
-          mode="text"
-          icon="folder-open"
-          compact
-          onPress={pickCaptureFolder}
-          style={styles.folderBtn}
-        >
-          Pick folder
-        </Button>
-        {form.captureFolderPath.length > 0 && (
-          <Button
-            mode="text"
-            compact
-            onPress={() => update({ captureFolderPath: "" })}
-            style={styles.folderBtn}
-          >
-            Reset to default
-          </Button>
-        )}
-      </View>
+        </View>
 
-      <View style={styles.notificationSection}>
-        <Text variant="titleMedium" style={styles.promptSectionTitle}>
-          Karakeep
-        </Text>
-        <HelperText type="info" visible>
-          Export notes to a self-hosted Karakeep instance. Leave the URL blank
-          to hide the "Send to Karakeep" action.
-        </HelperText>
-        <TextInput
-          {...caretProps(theme)}
-          label="Karakeep URL"
-          mode="outlined"
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="url"
-          value={form.karakeepUrl}
-          onChangeText={(v) => update({ karakeepUrl: v })}
-        />
-        <HelperText type="info" visible>
-          Karakeep base URL — must start with https:// (e.g.
-          https://karakeep.example.com). The /api/v1 path is added automatically.
-        </HelperText>
-
-        <TextInput
-          {...caretProps(theme)}
-          label={apiKeyFieldLabel(
-            "Karakeep API key",
-            karakeepKeyConfigured,
-            pendingKarakeepKey.length,
-          )}
-          mode="outlined"
-          autoCapitalize="none"
-          autoCorrect={false}
-          secureTextEntry
-          placeholder={apiKeyFieldPlaceholder(
-            karakeepKeyConfigured,
-            "Generate in Karakeep → User Settings → API Keys",
-          )}
-          value={pendingKarakeepKey}
-          onChangeText={setPendingKarakeepKey}
-        />
-        <HelperText type="info" visible>
-          Stored in the secure keychain. The existing key is never shown again.
-        </HelperText>
-        {karakeepKeyConfigured && (
-          <Button
-            mode="text"
-            compact
-            onPress={clearKarakeepKey}
-            style={styles.clearKey}
-          >
-            Clear key
-          </Button>
-        )}
-      </View>
-
-      <View style={styles.notificationSection}>
-        <Text variant="titleMedium" style={styles.promptSectionTitle}>
-          AI behavior
-        </Text>
-        <List.Item
-          title="Auto-transcribe audio on save"
-          description={
-            form.autoTranscribeOnSave
-              ? "Every audio capture is transcribed on-device automatically"
-              : "Off — tap Transcribe per note instead"
-          }
-          left={(p) => <List.Icon {...p} icon="text-recognition" />}
-          right={() => (
-            <Switch
-              value={form.autoTranscribeOnSave}
-              onValueChange={(next) =>
-                update({ autoTranscribeOnSave: next })
-              }
-            />
-          )}
-          style={styles.notificationRow}
-        />
-        <HelperText type="info" visible>
-          Doubles your active provider's API spend per audio capture. Skip if you only
-          transcribe occasionally.
-        </HelperText>
-        <List.Item
-          title="Preview ideas before saving"
-          description={
-            form.previewBeforeSave
-              ? "Idea captures wait for enrichment, then you review + Save"
-              : "Off — ideas save instantly and enrich in the background"
-          }
-          left={(p) => <List.Icon {...p} icon="eye-check" />}
-          right={() => (
-            <Switch
-              value={form.previewBeforeSave}
-              onValueChange={(next) => update({ previewBeforeSave: next })}
-            />
-          )}
-          style={styles.notificationRow}
-        />
-        <HelperText type="info" visible>
-          Default off: an idea is written to your vault the moment you tap Save,
-          and the AI structures it afterwards. Turn on to vet the AI's version
-          before it lands. Contacts always preview regardless of this setting.
-        </HelperText>
-        <List.Item
-          title="Reuse existing vault tags"
-          description={
-            form.useExistingTagsForAutoTag
-              ? "Auto-tagging prefers tags your vault already uses"
-              : "Off — tags are suggested from the content alone"
-          }
-          left={(p) => <List.Icon {...p} icon="tag-multiple" />}
-          right={() => (
-            <Switch
-              value={form.useExistingTagsForAutoTag}
-              onValueChange={(next) =>
-                update({ useExistingTagsForAutoTag: next })
-              }
-            />
-          )}
-          style={styles.notificationRow}
-        />
-        <HelperText type="info" visible>
-          Shows the AI the tags already in your vault so it reuses "dev" instead
-          of adding "development" alongside it. It can still create a new tag
-          when nothing fits.
-        </HelperText>
-        <List.Item
-          title="Rich text editor (beta)"
-          description={
-            form.richEditorOptIn
-              ? "On — saving can rewrite parts of a note"
-              : "Off — notes are edited as Markdown"
-          }
-          left={(p) => <List.Icon {...p} icon="format-text" />}
-          right={() => (
-            <Switch
-              accessibilityLabel="Rich text editor (beta)"
-              value={form.richEditorOptIn}
-              onValueChange={(next) => update({ richEditorOptIn: next })}
-            />
-          )}
-          style={styles.notificationRow}
-        />
-        <HelperText type="info" visible>
-          Experimental. An edited save can change underscores, {"<"} and &amp; signs,
-          math, custom checkboxes and some links. Leave off for notes you care about.
-        </HelperText>
-        <TextInput
-          {...caretProps(theme)}
-          label="Extra Dataview inline prefixes, comma-separated"
-          accessibilityLabel="Extra Dataview inline prefixes, comma-separated"
-          mode="outlined"
-          autoCapitalize="none"
-          autoCorrect={false}
-          value={form.dataviewPrefixesText}
-          onChangeText={(v) => update({ dataviewPrefixesText: v })}
-        />
-        <HelperText type="info" visible>
-          Only if your vault sets a custom Dataview inline prefix (e.g. dv:).
-          "=" and "$=" are always covered.
-        </HelperText>
-      </View>
-
-      <View style={styles.notificationSection}>
-        <Text variant="titleMedium" style={styles.promptSectionTitle}>
-          Voice input
-        </Text>
-        <HelperText type="info" visible>
-          On-device dictation needs Google's English voice model. Check whether
-          it's installed and pull it from inside the app — no Play Store trip.
-        </HelperText>
-        <VoiceSetupCheck />
-      </View>
-
-      <View style={styles.notificationSection}>
-        <Text variant="titleMedium" style={styles.promptSectionTitle}>
-          Capture surfaces
-        </Text>
-        <List.Item
-          title="Persistent capture notification"
-          description={
-            form.persistentNotificationEnabled
-              ? "Always-on quick-capture row in the notification shade"
-              : "Off — turn on for one-tap capture from anywhere"
-          }
-          left={(p) => <List.Icon {...p} icon="bell-ring-outline" />}
-          right={() => (
-            <Switch
-              value={form.persistentNotificationEnabled}
-              onValueChange={handleToggleNotification}
-              disabled={!captureNotification.isAvailable()}
-            />
-          )}
-          style={styles.notificationRow}
-        />
-        {!captureNotification.isAvailable() ? (
+        <View style={styles.notificationSection}>
+          <Text variant="titleMedium" style={styles.promptSectionTitle}>
+            AI behavior
+          </Text>
+          <List.Item
+            title="Auto-transcribe audio on save"
+            description={
+              form.autoTranscribeOnSave
+                ? "Every audio capture is transcribed on-device automatically"
+                : "Off — tap Transcribe per note instead"
+            }
+            left={(p) => <List.Icon {...p} icon="text-recognition" />}
+            right={() => (
+              <Switch
+                value={form.autoTranscribeOnSave}
+                onValueChange={(next) =>
+                  update({ autoTranscribeOnSave: next })
+                }
+              />
+            )}
+            style={styles.notificationRow}
+          />
           <HelperText type="info" visible>
-            Requires a native build — rebuild via `npm run android` to enable.
+            Doubles your active provider's API spend per audio capture. Skip if you only
+            transcribe occasionally.
           </HelperText>
-        ) : null}
-      </View>
+          <List.Item
+            title="Preview ideas before saving"
+            description={
+              form.previewBeforeSave
+                ? "Idea captures wait for enrichment, then you review + Save"
+                : "Off — ideas save instantly and enrich in the background"
+            }
+            left={(p) => <List.Icon {...p} icon="eye-check" />}
+            right={() => (
+              <Switch
+                value={form.previewBeforeSave}
+                onValueChange={(next) => update({ previewBeforeSave: next })}
+              />
+            )}
+            style={styles.notificationRow}
+          />
+          <HelperText type="info" visible>
+            Default off: an idea is written to your vault the moment you tap Save,
+            and the AI structures it afterwards. Turn on to vet the AI's version
+            before it lands. Contacts always preview regardless of this setting.
+          </HelperText>
+          <List.Item
+            title="Reuse existing vault tags"
+            description={
+              form.useExistingTagsForAutoTag
+                ? "Auto-tagging prefers tags your vault already uses"
+                : "Off — tags are suggested from the content alone"
+            }
+            left={(p) => <List.Icon {...p} icon="tag-multiple" />}
+            right={() => (
+              <Switch
+                value={form.useExistingTagsForAutoTag}
+                onValueChange={(next) =>
+                  update({ useExistingTagsForAutoTag: next })
+                }
+              />
+            )}
+            style={styles.notificationRow}
+          />
+          <HelperText type="info" visible>
+            Shows the AI the tags already in your vault so it reuses "dev" instead
+            of adding "development" alongside it. It can still create a new tag
+            when nothing fits.
+          </HelperText>
+          <List.Item
+            title="Rich text editor (beta)"
+            description={
+              form.richEditorOptIn
+                ? "On — saving can rewrite parts of a note"
+                : "Off — notes are edited as Markdown"
+            }
+            left={(p) => <List.Icon {...p} icon="format-text" />}
+            right={() => (
+              <Switch
+                accessibilityLabel="Rich text editor (beta)"
+                value={form.richEditorOptIn}
+                onValueChange={(next) => update({ richEditorOptIn: next })}
+              />
+            )}
+            style={styles.notificationRow}
+          />
+          <HelperText type="info" visible>
+            Experimental. An edited save can change underscores, {"<"} and &amp; signs,
+            math, custom checkboxes and some links. Leave off for notes you care about.
+          </HelperText>
+          <TextInput
+            {...caretProps(theme)}
+            label="Extra Dataview inline prefixes, comma-separated"
+            accessibilityLabel="Extra Dataview inline prefixes, comma-separated"
+            mode="outlined"
+            autoCapitalize="none"
+            autoCorrect={false}
+            value={form.dataviewPrefixesText}
+            onChangeText={(v) => update({ dataviewPrefixesText: v })}
+          />
+          <HelperText type="info" visible>
+            Only if your vault sets a custom Dataview inline prefix (e.g. dv:).
+            "=" and "$=" are always covered.
+          </HelperText>
+        </View>
 
-      <PromptOverridesSection
-        overrides={form.promptOverrides}
-        onChange={(next) => update({ promptOverrides: next })}
-      />
+        <View style={styles.notificationSection}>
+          <Text variant="titleMedium" style={styles.promptSectionTitle}>
+            Voice input
+          </Text>
+          <HelperText type="info" visible>
+            On-device dictation needs Google's English voice model. Check whether
+            it's installed and pull it from inside the app — no Play Store trip.
+          </HelperText>
+          <VoiceSetupCheck />
+        </View>
 
-      <SettingsTransferSection
-        onImportSettings={importSettings}
-        onError={setPickerError}
-      />
+        <View style={styles.notificationSection}>
+          <Text variant="titleMedium" style={styles.promptSectionTitle}>
+            Capture surfaces
+          </Text>
+          <List.Item
+            title="Persistent capture notification"
+            description={
+              form.persistentNotificationEnabled
+                ? "Always-on quick-capture row in the notification shade"
+                : "Off — turn on for one-tap capture from anywhere"
+            }
+            left={(p) => <List.Icon {...p} icon="bell-ring-outline" />}
+            right={() => (
+              <Switch
+                value={form.persistentNotificationEnabled}
+                onValueChange={handleToggleNotification}
+                disabled={!captureNotification.isAvailable()}
+              />
+            )}
+            style={styles.notificationRow}
+          />
+          {!captureNotification.isAvailable() ? (
+            <HelperText type="info" visible>
+              Requires a native build — rebuild via `npm run android` to enable.
+            </HelperText>
+          ) : null}
+        </View>
 
-      <DiagnosticsSection />
+        <PromptOverridesSection
+          overrides={form.promptOverrides}
+          onChange={(next) => update({ promptOverrides: next })}
+        />
 
-      <SafTailReviewSection />
+        <SettingsTransferSection
+          onImportSettings={importSettings}
+          onError={setPickerError}
+        />
 
-      <Button mode="contained" onPress={save} style={styles.save}>
-        Save
-      </Button>
+        <DiagnosticsSection />
 
+        <SafTailReviewSection />
+
+        <Button mode="contained" onPress={save} style={styles.save}>
+          Save
+        </Button>
+      </ScrollView>
+
+      {/* Outside the ScrollView: inside it, a Snackbar sits at the bottom of the
+          page content, off screen until the user scrolls all the way down. */}
       <Snackbar
         visible={saved}
         onDismiss={() => setSaved(false)}
@@ -884,13 +888,14 @@ export default function SettingsScreen() {
           }}
         />
       </Portal>
-    </ScrollView>
+    </View>
   );
 }
 
 
 const styles = StyleSheet.create({
   loading: { flex: 1, alignItems: "center", justifyContent: "center" },
+  screen: { flex: 1 },
   content: { padding: 16, gap: 4 },
   save: { marginTop: 12 },
   clearKey: { alignSelf: "flex-start", marginTop: 4 },

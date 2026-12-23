@@ -11,7 +11,7 @@
 // recurring path is Settings → "Check voice setup".
 
 import { useEffect, useRef, useState } from 'react';
-import { Banner, Snackbar } from 'react-native-paper';
+import { Banner, Portal, Snackbar } from 'react-native-paper';
 
 import { checkSttReadiness, triggerVoiceModelDownload } from './sttReadiness';
 import {
@@ -109,13 +109,17 @@ export function VoiceReadinessBanner() {
       >
         {body}
       </Banner>
-      <Snackbar
-        visible={snack !== null}
-        onDismiss={() => setSnack(null)}
-        duration={4000}
-      >
-        {snack ?? ''}
-      </Snackbar>
+      {/* This banner renders inside Home's list header, so without a Portal the
+          message is pinned to that header instead of the bottom of the screen. */}
+      <Portal>
+        <Snackbar
+          visible={snack !== null}
+          onDismiss={() => setSnack(null)}
+          duration={4000}
+        >
+          {snack ?? ''}
+        </Snackbar>
+      </Portal>
     </>
   );
 }
