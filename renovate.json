@@ -21,6 +21,7 @@
       "matchManagers": ["npm"],
       "matchFileNames": ["package.json", "apps/mobile/package.json"],
       "matchPackageNames": [
+        "@react-native-async-storage/async-storage",
         "react",
         "react-dom",
         "react-native",
@@ -48,7 +49,7 @@
       "enabled": false
     },
     {
-      "description": "Major bumps of tooling and Expo-coupled libraries (TypeScript, Vitest, Vite, jsdom, @babel/core 7, React Navigation 6, async-storage) are done in a deliberate upgrade pass, not one Renovate PR at a time; minor/patch updates still flow.",
+      "description": "Major bumps of tooling and Expo-coupled libraries (TypeScript, Vitest, Vite, jsdom, @babel/core 7, React Navigation 6) are done in a deliberate upgrade pass, not one Renovate PR at a time; minor/patch updates still flow.",
       "matchManagers": ["npm"],
       "matchPackageNames": [
         "typescript",
@@ -56,8 +57,7 @@
         "vite",
         "jsdom",
         "@babel/core",
-        "@react-navigation/*",
-        "@react-native-async-storage/async-storage"
+        "@react-navigation/*"
       ],
       "matchUpdateTypes": ["major"],
       "enabled": false
