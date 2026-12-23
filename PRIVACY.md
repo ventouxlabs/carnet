@@ -1,7 +1,7 @@
 # Carnet Privacy Policy
 
 **App:** Carnet (`com.ventouxlabs.carnet`) · **Publisher:** Ventoux Labs ·
-**Last updated:** 2026-08-22
+**Last updated:** 2026-12-23
 
 Carnet is a local-first note-capture app. There is no Carnet server and no
 account: your notes are plain Markdown files written to a folder on your
@@ -20,22 +20,28 @@ device and never transmitted anywhere by the app.
   They leave your device only through whatever sync tool *you* configure.
 - **Settings and the offline capture queue** are stored in the app's local
   storage on your device.
-- **API keys** (for your LLM endpoint and optional Karakeep instance) are
+- **API keys** (for your AI provider and optional Karakeep instance) are
   stored in the Android Keystore via `expo-secure-store`, never in plaintext.
 
 ## Network access
 
-Carnet makes network requests only to endpoints you enter yourself in
-Settings:
+Carnet has no server and never contacts Ventoux Labs. It makes these requests:
 
-- **Your LLM endpoint** (self-hosted or on-device relay) — receives capture
-  text and, for photo/card captures, the image, solely to produce the
-  enrichment you requested. Nothing is preconfigured; if you configure no
-  endpoint, captures still save locally without enrichment.
-- **Your Karakeep instance** (optional) — receives a note and its attachments
-  only when you explicitly tap "Send to Karakeep".
+- **Your AI provider.** It receives the text you capture and, for photos and business
+  cards, the image. If you ask a question about your notes, it receives the text of the
+  notes used to answer. To suit your vault, a request can include tags you already use.
+  Carnet also checks whether the provider is reachable and can list its models. OpenAI,
+  Groq and OpenRouter addresses are built in as choices, but nothing is sent to them
+  unless you select and set one up. The provider's own privacy policy then applies.
+- **Your Karakeep server** (optional). It receives a note and its attachments only when
+  you tap "Send to Karakeep".
+- **Pages you share.** When you share a web link to Carnet, the app fetches that page to
+  read its title and description. The site sees a normal request from your device.
+- **Map links.** A shortened Google Maps link that you add as a location is opened to find
+  the place it points to.
 
-There are no other destinations. The app never phones home to Ventoux Labs.
+Your phone's own services may also use the network when Carnet asks them for speech
+recognition, your location, or a place name. See the permissions below.
 
 ## Device permissions
 
@@ -44,7 +50,10 @@ There are no other destinations. The app never phones home to Ventoux Labs.
   that service processes audio on-device or in the cloud is governed by that
   service's own settings and policy.
 - **Camera** — business-card and photo capture. Images are saved locally and
-  sent only to your configured LLM endpoint for OCR/vision enrichment.
+  sent only to your configured AI provider for OCR/vision enrichment.
+- **Location** — optional, only when you add a location to a capture. Your phone's
+  location and geocoding services supply the position and place name, which are saved
+  in the note.
 - **Notifications** — the optional quick-capture notification.
 - **Storage / folder access** — writing notes into the capture folder you
   select.

@@ -1,1 +1,1 @@
-Mobile-first Markdown capture for your Obsidian vault — offline, no server
+Save ideas, voice notes, contacts and photos to your Obsidian vault

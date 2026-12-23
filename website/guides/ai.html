@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choose an AI provider · Carnet</title>
+<meta name="description" content="Set up Relais, Ollama, OpenAI, Groq, OpenRouter or another OpenAI-compatible provider in Carnet.">
+<meta property="og:title" content="Choose an AI provider · Carnet">
+<meta property="og:description" content="Set up Relais, Ollama, OpenAI, Groq, OpenRouter or another OpenAI-compatible provider in Carnet.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ventouxlabs.github.io/carnet/guides/ai.html">
+<meta property="og:image" content="https://ventouxlabs.github.io/carnet/img/social.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://ventouxlabs.github.io/carnet/guides/ai.html">
+<link rel="icon" href="../img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="brand" href="../index.html"><img src="../img/icon.svg" alt="" width="32" height="32">Carnet</a>
+<nav aria-label="Main"><a href="../guides/index.html">Guides</a><a href="https://github.com/ventouxlabs/carnet">Source</a><a class="btn small" href="https://github.com/ventouxlabs/carnet/releases/latest">Download</a></nav></header>
+<main id="main">
+<article class="guide"><p class="crumb"><a href="index.html">Guides</a></p>
+<h1>Choose an AI provider</h1>
+<p class="lede">The provider adds titles, tags and structure to what you capture. You choose it, and you pay for it if it charges. Carnet comes with none set up.</p>
+<h2>What works without one</h2>
+<table><thead><tr><th>Capture</th><th>With no provider</th></tr></thead><tbody>
+<tr><td>Idea, Note</td><td>Saved as you wrote them</td></tr>
+<tr><td>Photo, shared items</td><td>Saved with a basic note</td></tr>
+<tr><td>Audio</td><td>Saved, and can be transcribed</td></tr>
+<tr><td>Journal, Contact</td><td>Not saved. The text stays on screen</td></tr></tbody></table>
+<h2>Pick one</h2>
+<dl><dt>On the phone</dt><dd><a href="https://ventouxlabs.github.io/relais/">Relais</a> runs a model on the phone itself. Notes stay on the device and it works in airplane mode. It needs a capable phone.</dd>
+<dt>On your network</dt><dd>Ollama, LM Studio or anything else that speaks the OpenAI API. Add it with <strong>Add custom provider</strong>.</dd>
+<dt>Hosted</dt><dd>OpenAI, Groq and OpenRouter are ready to pick. Your notes are sent to that company under its terms.</dd></dl>
+<h2>Set it up</h2>
+<div class="with"><ol><li>Open <strong>Settings</strong> and tap the provider under <strong>LLM provider</strong>.</li>
+<li>Enter the base URL if it is blank, without <code>/v1</code> at the end.</li><li>Enter your API key if the provider needs one. It is kept in Android's secure storage.</li>
+<li>Enter a model name, or tap <strong>Browse available models</strong>.</li><li>Tap <strong>Save provider</strong>, then <strong>Test connection</strong>.</li></ol>
+<figure class="phone"><img src="../img/provider.webp" alt="The LLM provider section of Settings, with Relais selected and a model name filled in" width="672" height="1496" loading=lazy></figure></div>
+<h2>Cards and photos</h2>
+<p>Reading business cards and describing photos needs a model that accepts images. Set it as the <strong>Vision model</strong>, or choose a separate provider under <strong>Vision provider</strong>. The image is sent to that provider.</p>
+<h2>Addresses and security</h2>
+<p>Local addresses may use plain <code>http://</code>. Other providers should use <code>https://</code> so your key and notes are not sent in the clear. If your server has its own certificate, see <a href="https://github.com/ventouxlabs/carnet/blob/main/docs/self-signed-certs.md">using a self-signed certificate</a>.</p>
+<h2>A backup provider</h2>
+<p>Under <strong>Offline fallback</strong> you can choose a second provider. Carnet tries it when the first cannot be reached.</p>
+<p class="next">Next: <a href="everyday.html">Use it every day</a></p></article>
+</main>
+<footer><div class="wrap"><p>Carnet is free software under the AGPL-3.0, made by Ventoux Labs. It is not affiliated with Obsidian or Syncthing.</p>
+<p class="links"><a href="../guides/index.html">Guides</a><a href="https://github.com/ventouxlabs/carnet/blob/main/PRIVACY.md">Privacy policy</a><a href="https://github.com/ventouxlabs/carnet/issues">Report a problem</a><a href="https://github.com/ventouxlabs/carnet">Source code</a></p></div></footer>
+</body>
+</html>

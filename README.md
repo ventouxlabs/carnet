@@ -1,77 +1,60 @@
-<!-- glowup:hero start -->
 <div align="center">
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner.svg">
-    <img src="docs/assets/banner-light.svg" alt="Carnet — mobile-first knowledge capture for Obsidian" width="880">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
+    <img src="docs/assets/banner-light.png" alt="Carnet: phone notes for your Obsidian vault" width="880">
   </picture>
 </h1>
 
-[![Build](https://img.shields.io/github/actions/workflow/status/ventouxlabs/carnet/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build)](https://github.com/ventouxlabs/carnet/actions/workflows/ci.yml)
-[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-7C5CE0?style=for-the-badge)](https://www.gnu.org/licenses/agpl-3.0)
-
-![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
-![Expo](https://img.shields.io/badge/Expo-000020?style=for-the-badge&logo=expo&logoColor=white)
-![React Native](https://img.shields.io/badge/React_Native-61DAFB?style=for-the-badge&logo=react&logoColor=black)
-![Tauri](https://img.shields.io/badge/Tauri-24C8D8?style=for-the-badge&logo=tauri&logoColor=black)
-![Obsidian](https://img.shields.io/badge/Obsidian-7C3AED?style=for-the-badge&logo=obsidian&logoColor=white)
+[![Build](https://img.shields.io/github/actions/workflow/status/ventouxlabs/carnet/ci.yml?branch=main&label=build&color=2C6155)](https://github.com/ventouxlabs/carnet/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ventouxlabs/carnet?color=2C6155)](https://github.com/ventouxlabs/carnet/releases/latest)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-2C6155)](LICENSE)
 
 </div>
-<!-- glowup:hero end -->
+
+Carnet is an Android app for catching a thought before it goes. Type it, say it or
+photograph it, and it becomes a plain Markdown file in a folder you own. Syncthing, or any
+sync tool you already use, carries that folder to your Obsidian vault. There is no account
+and no Carnet server.
+
+<p align="center">
+  <img src="website/img/idea.webp" width="24%" alt="Typing a rough idea">
+  <img src="website/img/note.webp" width="24%" alt="The finished note, with tags, an action and related notes">
+  <img src="website/img/todos.webp" width="24%" alt="Every open task in the vault, linked to its note">
+  <img src="website/img/home-dark.webp" width="24%" alt="Recent captures in dark mode">
+</p>
+
+Screenshots use sample notes, and the AI text in them was written for the demo.
 
 ## Get Carnet
 
-| Channel | Price | Notes |
-|---------|-------|-------|
-| [GitHub Releases](https://github.com/ventouxlabs/carnet/releases) | Free | APK attached to every `vX.Y.Z` tag |
-| IzzyOnDroid | — | Not available; [request closed](docs/fdroid/izzyondroid-submission.md) |
-| Google Play | Paid | Same app, convenience pricing — auto-updates and supports development (listing in preparation) |
+Download the APK from the [latest release](https://github.com/ventouxlabs/carnet/releases/latest)
+(about 110 MB, Android 7 or newer) and open it on your phone. Then pick a folder under
+**Settings → Storage** so your notes land somewhere you can sync.
 
-The GitHub APK is available now; the planned Play listing has the same features.
-The Play build is signed by Play App Signing, so a Play install and a GitHub install
-can't upgrade each other — pick one channel per device. Privacy policy:
-[PRIVACY.md](PRIVACY.md).
+GitHub is the only place to get Carnet today. It is not on F-Droid or
+[IzzyOnDroid](docs/fdroid/izzyondroid-submission.md), a paid Google Play listing is in
+preparation, and there is no iOS version. A Play install and a GitHub install will be
+signed differently and cannot upgrade each other.
 
-## Architecture
+- [Sync with your computer](docs/sync-setup.md)
+- [Use a server with a self-signed certificate](docs/self-signed-certs.md)
+- [Privacy policy](PRIVACY.md)
 
-```
-ANDROID MOBILE (Expo + RN)                  WORKSTATION
-┌───────────────────────────────┐          ┌──────────────────────────┐
-│ Capture screens               │          │                          │
-│  ├ Idea (text)                │          │  ~/Obsidian/Carnet/      │
-│  ├ Journal (voice→text)       │  HTTPS   │     Ideas/{slug}.md      │
-│  ├ Person (camera→OCR)        │ ───────► │     Journal/YYYY-MM-DD.md│
-│  └ Photo (camera→vision)      │          │     People/F-L.md        │
-│         │                     │          │     Photos/{slug}.jpg    │
-│         ▼                     │          │            ▲             │
-│  lib/omniroute.ts (LLM)       │          │            │             │
-│  lib/prompts.ts               │          │     Syncthing daemon     │
-│  lib/writer.ts (md to disk)   │          │            ▲             │
-│  lib/queue.ts (offline)       │          │            │             │
-│         │                     │          │            │             │
-│         ▼                     │          │            │             │
-│  Local folder ────────────────┼──────────┼─► carnet/ folder         │
-│  /Documents/carnet/           │ Syncthing p2p                       │
-│         │                     │                                     │
-│         ▼                     │                                     │
-│  Syncthing Android app        │                                     │
-└───────────────────────────────┘          └──────────────────────────┘
+## What it does
 
-   NO DAEMON. NO CUSTOM RUST. NO HMAC HANDSHAKE.
-```
+| Mode | You give it | You get |
+|------|-------------|---------|
+| Idea | text or dictation | `Ideas/{slug}.md`, saved at once, then titled, tagged and expanded |
+| Note | text or dictation | `Notes/{slug}.md`, saved at once. Your wording is kept and actions become `- [ ]` tasks |
+| Journal | text or dictation | an entry added to `Journal/YYYY-MM-DD.md` |
+| Contact | a business card photo, plus context | `People/{Firstname-Lastname}.md` |
+| Photo | a picture, plus context | the image in `Photos/` and a note in `Ideas/` |
+| Audio | a recording | the file in `Audio/` and a note in `Ideas/`, transcribed when you ask |
 
-Six capture modes:
-
-| Mode | Input | Output |
-|------|-------|--------|
-| `idea`    | text / dictation            | `Ideas/{slug}.md` (save-first: file lands instantly, enrichment patches after) |
-| `note`    | text / dictation            | `Notes/{slug}.md` (save-first; titled and tagged, never expanded — action lines become `- [ ]` todos) |
-| `journal` | voice transcript (+ text)   | `Journal/{YYYY-MM-DD}.md` (appends to existing) |
-| `person`  | business card scan (vision OCR) + dictated context | `People/{Firstname-Lastname}.md` |
-| `photo`   | in-app camera (+ voice/text context) | `Photos/{slug}.jpg` + paired `Ideas/{slug}.md` (via OmniRoute vision) |
-| `audio`   | voice memo                  | recording + on-device transcription → journal |
-
-All modes go through OmniRoute for LLM enrichment, then write directly to the local capture folder. Offline captures are queued on-device (AsyncStorage) and drained on reconnect. Photo capture shares the same vision pipeline used by the Android share-target (Share → carnet on an image). Quick captures also work from the persistent notification's inline reply, and the vault is browsable/searchable in-app (tags + full text).
+You can also share links, text, images and files from other apps, reply to the capture
+notification, or use the home screen widget. Inside the app you can search titles, tags and
+full text, and ask your AI provider about the notes a search finds.
 
 The **Todos** screen collects Markdown checkboxes across the active vault. Search
 matches task text or the source note title. Choose **Open**, **Completed**, or
@@ -84,30 +67,44 @@ still updates the checkbox in its original Markdown file.
 
 Any note can optionally be pushed to a self-hosted **Karakeep** instance from its detail screen ("Send to Karakeep" → text bookmark + tags + image/file attachments). Export is opt-in and configured per device.
 
+## AI providers
+
+The titles, tags and tidying up come from a provider you choose in **Settings**. Nothing is
+set up by default.
+
+- **On the phone:** [Relais](https://github.com/ventouxlabs/relais)
+- **On your network:** OmniRoute, Ollama, LM Studio or another OpenAI-compatible server
+- **Hosted:** OpenAI, Groq or OpenRouter
+
+Ideas, Notes, Photos, Audio and shared items save without a provider. Journal and Contact
+need one set up first. If a provider you have set up cannot be reached, the words are saved
+anyway and finished later.
+
+## How it works
+
+```
+phone                                              computer
+Carnet ──writes Markdown──► your folder ──sync──► your Obsidian vault
+   │
+   └──optional──► your AI provider
+```
+
+The files are the source of truth. There is no database and no background service of ours.
+See [docs/CODEMAPS/architecture.md](docs/CODEMAPS/architecture.md) for the code.
+
 ## Layout
 
 ```
-carnet/
-  apps/
-    mobile/          Expo 54 + React Native + TypeScript
-    mdcrm/           Optional Markdown contact/event processor + CLI
-  packages/
-    shared/          @carnet/shared — note types + markdown helpers
-  docs/
-    sync-setup.md    Syncthing setup guide (Android + workstation)
+apps/mobile/       the Android app (Expo 54, React Native, TypeScript)
+apps/mdcrm/        optional Markdown contact and event processor, with a CLI
+packages/shared/   @carnet/shared: note types and Markdown helpers
+website/           the public site and user guides (plain HTML)
+docs/              setup guides and developer notes
 ```
 
-## Prerequisites
+## Build from source
 
-- Node 20+
-- npm 10+
-- For mobile: Expo CLI and a physical Android device or emulator
-- An **OmniRoute API key** (set in the app's Settings screen)
-- **Syncthing** installed on both your Android device and workstation — see [docs/sync-setup.md](docs/sync-setup.md)
-
-No daemon, no navetted, no Rust toolchain required for mobile development.
-
-## Build
+You need Node 20+, npm 10+, and an Android device or emulator.
 
 ```bash
 # Install once at root (postinstall applies patches/ via patch-package)
@@ -128,21 +125,7 @@ npm run mdcrm:build
 npm run mdcrm:test
 ```
 
-## Configuration
-
-Open the **Settings** screen in the app and set:
-
-| Setting | Description |
-|---------|-------------|
-| OmniRoute URL | Base URL of your OmniRoute instance (e.g. `https://llm.grepon.cc`) |
-| OmniRoute API key | Your API key — stored in the OS secure keystore via `expo-secure-store` |
-| Capture folder | Your Syncthing-watched folder on Android (e.g. `/storage/emulated/0/carnet`) — choose it with **Pick folder**, which grants the app access; typing the path doesn't work on current Android. Leave blank to use the app sandbox. |
-| Karakeep URL | *(Optional)* Base URL of a self-hosted Karakeep, for per-note export (e.g. `https://keep.example.com`) |
-| Karakeep API key | *(Optional)* Karakeep API key (Karakeep UI → User Settings → API Keys) — stored via `expo-secure-store` |
-
-### Syncthing sync
-
-See [docs/sync-setup.md](docs/sync-setup.md) for step-by-step instructions to pair the Android capture folder with `~/Obsidian/Carnet/` on your workstation.
+To contribute, start with [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 ## License
 

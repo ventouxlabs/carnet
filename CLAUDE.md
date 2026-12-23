@@ -25,6 +25,9 @@ Read first, in this order, before making changes:
 - `apps/mobile` — Expo SDK 54 / React Native 0.81 / TypeScript — the primary surface.
 - `packages/shared` (`@carnet/shared`) — TS types + markdown helpers used by `apps/mobile`.
   Build this first: mobile imports it directly.
+- `website/` — the public site and user guides, plain HTML with no build step, published by
+  `.github/workflows/pages.yml`. When a screen's wording or a capture mode changes, update the
+  guides, `README.md` and `fastlane/` text with it.
 
 ## Commands (verified against package.json — do not invent others)
 ```bash

@@ -1,41 +1,23 @@
-Carnet is a mobile-first capture tool for people who keep their notes as plain
-Markdown files in an Obsidian vault.
+Carnet is for catching a thought before it goes. Type it, say it or photograph it, and it becomes a plain Markdown file in a folder you own.
 
-There is no server and no database. Carnet writes ordinary Markdown files
-straight into a folder on your device — the same folder your Syncthing app
-watches — and Syncthing carries them to your workstation and into your vault.
-Carnet never talks to a sync service of its own; Syncthing (which you already
-run and control) does that job. No account, no sign-up, no cloud storage.
+There is no account and no Carnet server. The app writes ordinary files to a folder on your phone. Syncthing, or another sync tool you already use, carries them to your computer and into your Obsidian vault.
 
-Five capture modes cover the way notes actually happen:
-* Idea — type or dictate a quick note
-* Journal — voice or text, appended to today's daily note
-* Person — scan a business card (on-device OCR) and dictate context
-* Photo — snap a picture, paired with its own note
-* Audio — record a voice memo, transcribed on-device
+Six ways to capture:
+* Idea: a rough thought, saved at once, then titled, tagged and opened out
+* Note: a task list or working notes, kept in your own words
+* Journal: text or dictation, added to that day's file
+* Contact: scan a business card and say where you met
+* Photo: a picture stored beside its own note
+* Audio: a recording you can transcribe later
 
-Captures also arrive through Android's share sheet (share a link, image, or
-text straight into Carnet from any app) and from a persistent notification's
-inline reply, so a thought never needs its own app-switch.
+You can also share links, text, images and files from other apps, or reply to a notification without opening Carnet.
 
-LLM enrichment (tagging, cleanup, structure) is entirely optional and
-entirely yours to configure: point Carnet at a self-hosted OmniRoute
-instance, a local on-device runtime (Relais on the same handset), or any
-OpenAI-compatible endpoint you already run or trust. Every capture is
-save-first — the Markdown file lands on disk immediately, and enrichment
-patches it afterward — so a flaky network or a slow model never costs you a
-note. Anything captured offline queues on-device and drains automatically
-once you're back online.
+Search titles, tags and full text. See every open task in the vault on one screen and tick it off in the original file. Ask a question about the notes a search finds, and get an answer that links back to them.
 
-Notes stay browsable and searchable right in the app: full text, tags, and a
-recent-captures list, all reading from the same files Obsidian sees.
+The titles, tags and tidying up come from an AI provider you choose: a model on the phone through Relais, one on your own network, or a hosted service such as OpenAI, Groq or OpenRouter. Reading business cards and describing photos needs a model that accepts images.
 
-Carnet has no analytics and no trackers of any kind. The only network calls
-it makes are the ones you configure yourself (your LLM endpoint, and,
-optionally, a self-hosted Karakeep instance for one-tap bookmark export).
-API keys for those live in the Android Keystore-backed secure storage, never
-in plain text.
+Ideas, notes, photos, audio and shared items save without a provider. Journal and Contact need one set up first. If your provider cannot be reached, your words are saved anyway and finished later.
 
-Carnet is Android-only today — there is no iOS build.
+Carnet has no analytics and no trackers. It connects to the AI provider and Karakeep server you set up, and fetches a page when you share a link to it. API keys are kept in Android's secure storage.
 
-Carnet is free and open source software, licensed AGPL-3.0-only.
+Carnet is free and open source software, licensed AGPL-3.0-only. It is not affiliated with Obsidian or Syncthing.

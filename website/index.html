@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carnet: phone notes for your Obsidian vault</title>
+<meta name="description" content="A free Android app that saves ideas, voice journals, contacts and photos as plain Markdown in your Obsidian vault. No account, no server.">
+<meta property="og:title" content="Carnet: phone notes for your Obsidian vault">
+<meta property="og:description" content="A free Android app that saves ideas, voice journals, contacts and photos as plain Markdown in your Obsidian vault. No account, no server.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ventouxlabs.github.io/carnet/">
+<meta property="og:image" content="https://ventouxlabs.github.io/carnet/img/social.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://ventouxlabs.github.io/carnet/">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="home">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="brand" href="index.html"><img src="img/icon.svg" alt="" width="32" height="32">Carnet</a>
+<nav aria-label="Main"><a href="guides/index.html">Guides</a><a href="https://github.com/ventouxlabs/carnet">Source</a><a class="btn small" href="https://github.com/ventouxlabs/carnet/releases/latest">Download</a></nav></header>
+<main id="main">
+<section class="hero wrap">
+<div class="copy">
+<h1>Quick notes from your phone, filed in your Obsidian vault</h1>
+<p class="lede">Carnet is an Android app for catching a thought before it goes. Type it, say it or photograph it, and it becomes a plain Markdown file in a folder you own.</p>
+<p class="cta"><a class="btn" href="https://github.com/ventouxlabs/carnet/releases/latest">Download the APK</a><a class="btn quiet" href="guides/getting-started.html">Set it up</a></p>
+<p class="fine">Free and open source. Android 7 or newer. No account.</p>
+</div>
+<div class="turn">
+<figure class="phone"><img src="img/idea.webp" alt="The Idea screen in Carnet with a rough thought typed in: a repair cafe at the library once a month" width="672" height="1496"><figcaption>You type this</figcaption></figure>
+<figure class="file"><pre tabindex="0"><code>---
+created: 2026-12-23
+status: seedling
+tags: [idea, community, repair]
+---
+# Monthly repair café
+
+Neighbours bring broken lamps,
+toasters and bikes to the library
+once a month, and volunteers fix
+them together. It keeps things
+out of the bin and teaches people
+how their stuff works.
+
+## Actions
+- [ ] Ask the library about
+      Saturday slots</code></pre><figcaption>This lands in <code>Ideas/</code></figcaption></figure>
+</div>
+</section>
+
+<section class="band"><div class="wrap">
+<h2>Six ways to get something down</h2>
+<ul class="modes">
+<li><h3 class="stamp">Idea</h3><p>A half-formed thought. Saved at once, then titled, tagged and opened out a little.</p></li>
+<li><h3 class="stamp">Note</h3><p>A task list or working notes. Your lines stay as you wrote them, and actions become checkboxes.</p></li>
+<li><h3 class="stamp">Journal</h3><p>Talk or type. Each entry is added to that day's file.</p></li>
+<li><h3 class="stamp">Contact</h3><p>Scan a business card and say where you met. You get a page for that person.</p></li>
+<li><h3 class="stamp">Photo</h3><p>Take a picture and it is stored beside a note that describes it.</p></li>
+<li><h3 class="stamp">Audio</h3><p>Record now and transcribe later, using the phone's own speech service.</p></li>
+</ul>
+<p class="also">You can also share links, text, images and files from other apps, reply to a notification, or use the home screen widget.</p>
+</div></section>
+
+<section class="wrap split">
+<div><h2>Find it again without opening a laptop</h2>
+<p>Search titles, tags and full text. The Todos screen gathers every checkbox in the vault, and ticking one changes the original file.</p>
+<p>Search for a topic, tap <strong>Ask about these notes</strong>, and your AI provider answers from the matching notes, with links back to them.</p></div>
+<div class="trio">
+<figure class="phone"><img src="img/search.webp" alt="Search results for the word repair, showing matching notes with their tags" width="672" height="1496" loading=lazy><figcaption>Search</figcaption></figure>
+<figure class="phone"><img src="img/todos.webp" alt="The Todos screen listing nine open tasks, each linked to its source note" width="672" height="1496" loading=lazy><figcaption>Todos</figcaption></figure>
+<figure class="phone"><img src="img/ask.webp" alt="An answer built from notes about the repair cafe, with links to each note it used" width="672" height="1496" loading=lazy><figcaption>Ask</figcaption></figure>
+</div>
+</section>
+
+<section class="teal"><div class="wrap">
+<h2>Where your words go</h2>
+<ol class="path">
+<li><strong>Your phone</strong><span>Carnet writes a Markdown file to the folder you picked.</span></li>
+<li><strong>Your sync tool</strong><span>Syncthing, or whatever you already use, copies the folder.</span></li>
+<li><strong>Your vault</strong><span>Obsidian opens the file like any other.</span></li>
+</ol>
+<p>Ventoux Labs runs no server for Carnet, and the app has no analytics or trackers. It connects to the AI provider and Karakeep server you set up, and fetches a page when you share a link to it. The <a href="https://github.com/ventouxlabs/carnet/blob/main/PRIVACY.md">privacy policy</a> lists every case.</p>
+</div></section>
+
+<section class="wrap split rev">
+<div><h2>Bring your own AI, or start without it</h2>
+<p>The tidying up is done by a provider you choose: a model on the phone through <a href="https://ventouxlabs.github.io/relais/">Relais</a>, one on your own network such as Ollama, or a hosted service like OpenAI, Groq or OpenRouter.</p>
+<p>Ideas, Notes, Photos, Audio and shared items save without a provider. <strong>Journal and Contact need one set up first.</strong></p>
+<p>Lose signal later and your words are still saved. The tidying up finishes when the provider is reachable again.</p>
+<p><a href="guides/ai.html">Choose a provider</a></p></div>
+<figure class="phone solo"><img src="img/note.webp" alt="A finished note titled Monthly repair café, with tags, an action and related notes" width="672" height="1496" loading=lazy><figcaption>A finished note</figcaption></figure>
+</section>
+
+<section class="band"><div class="wrap start">
+<div><h2>Before you install</h2>
+<ul class="plain"><li>Carnet is for Android only. There is no iPhone version.</li>
+<li>It is not on Google Play or F-Droid. You install the APK from GitHub, about 110 MB.</li>
+<li>Getting notes onto a computer needs a sync tool. The guide uses Syncthing.</li></ul></div>
+<p class="cta"><a class="btn" href="https://github.com/ventouxlabs/carnet/releases/latest">Download the APK</a><a class="btn quiet" href="guides/getting-started.html">Read the setup guide</a></p>
+</div></section>
+<p class="wrap fine demo">Screenshots use sample notes, and the AI text in them was written for the demo.</p>
+</main>
+<footer><div class="wrap"><p>Carnet is free software under the AGPL-3.0, made by Ventoux Labs. It is not affiliated with Obsidian or Syncthing.</p>
+<p class="links"><a href="guides/index.html">Guides</a><a href="https://github.com/ventouxlabs/carnet/blob/main/PRIVACY.md">Privacy policy</a><a href="https://github.com/ventouxlabs/carnet/issues">Report a problem</a><a href="https://github.com/ventouxlabs/carnet">Source code</a></p></div></footer>
+</body>
+</html>
