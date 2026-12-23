@@ -773,6 +773,24 @@ describe("same-profile root-scoped note index", () => {
     expect(await loadCachedNoteIndex()).toEqual(b);
   });
 
+  it("a write during the very first scan (no cache yet) survives that scan", async () => {
+    const root = { uri: "file:///first", fs: {} } as never;
+    const uri = "file:///first/Ideas/a.md";
+    _listRefs = [{ uri, name: "a.md", subdir: "Ideas" }];
+    _notes.set(uri, "---\nstatus: pending-enrich\n---\n# A\n");
+    let release!: () => void;
+    vi.mocked(readNote).mockImplementationOnce(async () => {
+      const before = _notes.get(uri)!;
+      await new Promise<void>((r) => { release = r; });
+      return before;
+    });
+    const scan = refreshNoteIndex("first", root);
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    expect(await upsertNoteInIndex(uri, "# A\n\nenriched\n", "first", root)).toBe(true);
+    release();
+    expect((await scan).notes[0].status).toBeUndefined();
+  });
+
   it("updates a root-scanned opaque SAF document while rejecting an unknown document", async () => {
     const selected = root("content://provider/tree/opaque-root");
     const member = "content://provider/document/opaque-member";

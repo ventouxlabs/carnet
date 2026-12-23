@@ -20,28 +20,23 @@
  *
  * AES-GCM would be the more usual choice and is what issue #86 proposed via
  * expo-crypto, but expo-crypto provides no cipher at all — only digests and
- * random bytes. crypto-js is the available pure-JS cipher and has no
- * authenticated mode, so encrypt-then-MAC is assembled explicitly here rather
- * than relying on a library primitive.
+ * random bytes. The pure-JS cipher first used here, crypto-js, has no
+ * authenticated mode, so encrypt-then-MAC is assembled explicitly. @noble/ciphers
+ * does have GCM, but the construction stays: rows and drafts sealed by earlier
+ * builds must keep opening, and an earlier build must be able to open these.
  *
- * ## Why crypto-js for the cipher but expo-crypto for the randomness
+ * ## Why @noble for the primitives but expo-crypto for the randomness
  *
- * React Native/Hermes exposes no `globalThis.crypto`, so crypto-js's own
- * `WordArray.random` throws on-device (it refuses to fall back to Math.random).
- * Every random value here therefore comes from expo-crypto's
- * `getRandomBytesAsync`, which reads the platform CSPRNG. */
+ * React Native/Hermes exposes no `globalThis.crypto`, so noble's own
+ * `randomBytes` throws on-device. Every random value here therefore comes from
+ * expo-crypto's `getRandomBytesAsync`, which reads the platform CSPRNG. */
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
-import AES from "crypto-js/aes";
-import HmacSHA256 from "crypto-js/hmac-sha256";
-import Base64 from "crypto-js/enc-base64";
-import Utf8 from "crypto-js/enc-utf8";
-import Hex from "crypto-js/enc-hex";
+import { cbc } from "@noble/ciphers/aes.js";
+import { hmac } from "@noble/hashes/hmac.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 
-/** crypto-js's byte-buffer type. CBC mode and PKCS#7 padding are its defaults,
- * so they are left unset below rather than imported — the `mode-cbc` /
- * `pad-pkcs7` entry points ship no typings. */
-type WordArray = CryptoJS.lib.WordArray;
+import { base64ToBytes, bytesToBase64, bytesToUtf8, utf8ToBytes } from "./byteEncoding";
 
 /** SecureStore entry holding the base64 master key. Versioned: a future
  * construction change ships a new alias rather than reinterpreting these bytes. */
@@ -67,8 +62,8 @@ const ENC_LABEL = "carnet-queue-enc-v1";
 const MAC_LABEL = "carnet-queue-mac-v1";
 
 interface QueueKeys {
-  enc: WordArray;
-  mac: WordArray;
+  enc: Uint8Array;
+  mac: Uint8Array;
 }
 
 /** In-flight/settled key derivation. SecureStore reads hit the Android Keystore
@@ -89,10 +84,19 @@ export function __resetQueueKeyCache(): void {
   keysPromise = null;
 }
 
-function bytesToWordArray(bytes: Uint8Array): WordArray {
-  let hex = "";
-  for (const b of bytes) hex += b.toString(16).padStart(2, "0");
-  return Hex.parse(hex);
+/** HMAC-SHA256 of `message` as UTF-8. Note noble takes the key first. */
+function hmacSha256(key: Uint8Array, message: string): Uint8Array {
+  return hmac(sha256, key, utf8ToBytes(message));
+}
+
+/** The master key's bytes, or null when the stored entry is not one. */
+function parseMasterKey(stored: string): Uint8Array | null {
+  try {
+    const bytes = base64ToBytes(stored);
+    return bytes.length === KEY_BYTES ? bytes : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Read the master key, generating and persisting one only on genuine first use.
@@ -102,16 +106,15 @@ function bytesToWordArray(bytes: Uint8Array): WordArray {
  * already-sealed row, and since loadRows turns a decryption failure into a
  * corrupt row that drainQueue reaps, that would quietly delete every queued
  * capture. Failing loudly keeps the rows on disk and recoverable. */
-async function loadOrCreateMasterKey(): Promise<WordArray> {
+async function loadOrCreateMasterKey(): Promise<Uint8Array> {
   const existing = await SecureStore.getItemAsync(KEY_ALIAS);
   if (existing) {
-    const parsed = Base64.parse(existing);
-    // sigBytes is crypto-js's byte length.
-    if (parsed.sigBytes === KEY_BYTES) return parsed;
+    const parsed = parseMasterKey(existing);
+    if (parsed) return parsed;
     throw new Error("queueCrypto: master key entry is corrupt");
   }
-  const fresh = bytesToWordArray(await Crypto.getRandomBytesAsync(KEY_BYTES));
-  await SecureStore.setItemAsync(KEY_ALIAS, Base64.stringify(fresh));
+  const fresh = await Crypto.getRandomBytesAsync(KEY_BYTES);
+  await SecureStore.setItemAsync(KEY_ALIAS, bytesToBase64(fresh));
   return fresh;
 }
 
@@ -119,8 +122,8 @@ function getKeys(): Promise<QueueKeys> {
   if (!keysPromise) {
     keysPromise = loadOrCreateMasterKey()
       .then((master) => ({
-        enc: HmacSHA256(ENC_LABEL, master),
-        mac: HmacSHA256(MAC_LABEL, master),
+        enc: hmacSha256(master, ENC_LABEL),
+        mac: hmacSha256(master, MAC_LABEL),
       }))
       .catch((e: unknown) => {
         // Never cache a rejection: a keystore that was momentarily unavailable
@@ -145,11 +148,11 @@ export function isEncryptedEnvelope(value: string): boolean {
 /** Seal a payload string into `carnet-q1:<iv>:<ciphertext>:<mac>` (base64 parts). */
 export async function encryptPayload(plaintext: string): Promise<string> {
   const { enc, mac } = await getKeys();
-  const iv = bytesToWordArray(await Crypto.getRandomBytesAsync(IV_BYTES));
-  const encrypted = AES.encrypt(Utf8.parse(plaintext), enc, { iv });
-  const ivB64 = Base64.stringify(iv);
-  const ctB64 = Base64.stringify(encrypted.ciphertext);
-  const macB64 = Base64.stringify(HmacSHA256(macInput(ivB64, ctB64), mac));
+  const iv = await Crypto.getRandomBytesAsync(IV_BYTES);
+  const ivB64 = bytesToBase64(iv);
+  // PKCS#7 padding is cbc's default.
+  const ctB64 = bytesToBase64(cbc(enc, iv).encrypt(utf8ToBytes(plaintext)));
+  const macB64 = bytesToBase64(hmacSha256(mac, macInput(ivB64, ctB64)));
   return [ENVELOPE_TAG, ivB64, ctB64, macB64].join(":");
 }
 
@@ -163,13 +166,10 @@ export async function encryptPayload(plaintext: string): Promise<string> {
  * decorative. A bare `ivB64 + ctB64` concatenation does not authenticate where
  * one field ends and the next begins, so an attacker can shift characters
  * across the boundary and produce a different (iv, ciphertext) pair with an
- * identical MAC input — the tag still verifies. The obvious length check does
- * NOT catch this: crypto-js's Base64.parse stops at the `=` padding, which
- * falls inside the 24-char encoding of a 16-byte IV, so an over-long IV field
- * still parses to exactly 16 bytes. `:` is outside the base64 alphabet, so
- * including the separators pins the split unambiguously. The version tag is
- * bound in for the same reason: it stops an envelope from being reinterpreted
- * under a future format. */
+ * identical MAC input — the tag still verifies. `:` is outside the base64
+ * alphabet, so including the separators pins the split unambiguously. The
+ * version tag is bound in for the same reason: it stops an envelope from being
+ * reinterpreted under a future format. */
 function macInput(ivB64: string, ctB64: string): string {
   return `${ENVELOPE_TAG}:${ivB64}:${ctB64}`;
 }
@@ -207,28 +207,26 @@ export async function decryptPayload(sealed: string): Promise<string> {
 
   // Verify BEFORE decrypting — the whole point of encrypt-then-MAC is that
   // attacker-controlled bytes never reach the cipher or the padding check.
-  const expected = Base64.stringify(HmacSHA256(macInput(ivB64, ctB64), mac));
+  const expected = bytesToBase64(hmacSha256(mac, macInput(ivB64, ctB64)));
   if (!timingSafeEqual(expected, macB64)) {
     throw new Error("queueCrypto: payload failed authentication");
   }
 
-  // Check the ENCODED length, not the parsed one: Base64.parse stops at the `=`
-  // padding, which for a 16-byte IV sits two chars from the end, so a field with
-  // trailing junk still parses to exactly 16 bytes and a sigBytes check would
-  // never fire. The MAC above already binds the field boundaries; this is
-  // defense in depth against a future change to that encoding.
+  // The MAC above already binds the field boundaries; this is defense in depth
+  // against a future change to that encoding.
   if (ivB64.length !== IV_B64_LENGTH) {
     throw new Error("queueCrypto: bad IV length");
   }
-  const iv = Base64.parse(ivB64);
-  const decrypted = AES.decrypt(
-    // crypto-js's decrypt wants a CipherParams-shaped object.
-    { ciphertext: Base64.parse(ctB64) } as never,
-    enc,
-    { iv },
-  );
+  let plain: Uint8Array;
   try {
-    return Utf8.stringify(decrypted);
+    plain = cbc(enc, base64ToBytes(ivB64)).decrypt(base64ToBytes(ctB64));
+  } catch {
+    // Behind a valid MAC, a partial block or bad padding means whoever sealed
+    // this got it wrong; there is no content to recover.
+    throw new Error("queueCrypto: payload did not decrypt");
+  }
+  try {
+    return bytesToUtf8(plain);
   } catch {
     // Malformed UTF-8 after a valid MAC means the stored bytes were corrupted
     // in place rather than forged; still not safe to hand back.

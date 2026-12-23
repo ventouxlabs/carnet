@@ -28,6 +28,7 @@ import {
   type NoteIndexEntry,
 } from "../lib/vault";
 import { refreshActiveVault } from "../lib/vaultRefreshService";
+import { useVaultIndexUpdates } from "../lib/useVaultDataChanges";
 import { MAX_NOTES, orderCandidates, type RetrievalCandidate } from "../lib/retrospective";
 import { markAskExplainerSeen, shouldShowAskExplainer } from "../lib/askExplainer";
 import { MIN_TAP_TARGET, useCarnetTheme } from "../lib/theme";
@@ -221,6 +222,10 @@ export default function SearchScreen({ route, navigation }: Props) {
       };
     }, [clearBodySearch]),
   );
+
+  // A foreground refresh or a queue drain that finishes while this screen is
+  // open. Only the index is swapped: query, filters, body matches and scroll stay.
+  useVaultIndexUpdates(vaultContextRef, setIndex);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

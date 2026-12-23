@@ -44,6 +44,7 @@ import {
   enrichSharedLink,
 } from "../lib/dispatcher";
 import { sanitizeMarkdown } from "../lib/enrichSanitize";
+import type { SanitizeOptions } from "../lib/inlineQueryPrefixes";
 import {
   assertBase64UnderLimit,
   MAX_SHARED_IMAGE_BYTES,
@@ -186,8 +187,13 @@ export default function ShareReceiveScreen({ navigation }: Props) {
     // A share may take several awaits to read, enrich and write. Keep its
     // binary and note pair in the vault selected when Save was tapped.
     let vaultContext: VaultContext | undefined;
+    // The stubs written below without a model never pass the provider seam, so
+    // they need the vault's custom Dataview prefixes handed in here.
+    let sanitizeOptions: SanitizeOptions = {};
     try {
-      vaultContext = captureVaultContext(await getSettings());
+      const settings = await getSettings();
+      sanitizeOptions = { inlineQueryPrefixes: settings.dataviewInlinePrefixes };
+      vaultContext = captureVaultContext(settings);
     } catch {
       // The individual writer fallbacks preserve the existing recoverable
       // behavior when settings storage is unavailable.
@@ -259,6 +265,7 @@ export default function ShareReceiveScreen({ navigation }: Props) {
           // is a Dataview/Templater execution surface (see enrichSanitize.ts).
           enrichedMd = sanitizeMarkdown(
             `---\ncreated: ${new Date().toISOString()}\nkind: shared-image\ntags: [shared, image]\n---\n# Shared image ${slugFallback}\n\n## What's in this\n(Vision enrichment unavailable — see image.)\n\n## Context\n${ctx || "(none provided)"}`,
+            sanitizeOptions,
           );
         }
 
@@ -343,7 +350,7 @@ export default function ShareReceiveScreen({ navigation }: Props) {
         // (finalName) is slugified, so pairing survives sanitization.
         const { filepath: mdPath } = await writeIdea(
           sharedStem,
-          sanitizeMarkdown(mdNote),
+          sanitizeMarkdown(mdNote, sanitizeOptions),
           root,
         );
         filepath = mdPath;
@@ -398,7 +405,7 @@ export default function ShareReceiveScreen({ navigation }: Props) {
         // filename in H1/link text — sanitize before it reaches the vault.
         const { filepath: mdPath } = await writeIdea(
           sharedStem,
-          sanitizeMarkdown(mdNote),
+          sanitizeMarkdown(mdNote, sanitizeOptions),
           root,
         );
         filepath = mdPath;
@@ -435,6 +442,7 @@ export default function ShareReceiveScreen({ navigation }: Props) {
           // lands in the vault verbatim and executes in Obsidian.
           enrichedMd = sanitizeMarkdown(
             `---\ncreated: ${new Date().toISOString()}\nkind: ${url ? "shared-link" : "shared-text"}\ntags: [shared]\n---\n# ${head} ${slugFallback}\n\n${url ? `## Source\n<${url}>\n\n` : ""}${text && text !== url ? `## Excerpt\n${text}\n\n` : ""}## Context\n${ctx || "(none provided)"}`,
+            sanitizeOptions,
           );
         }
 

@@ -47,7 +47,9 @@ import {
   type ThemePreference,
 } from "./src/lib/themePreference";
 import { drainPendingKarakeepExports } from "./src/lib/pendingSyncRunner";
-import { drainQueue } from "./src/lib/queue";
+import { drainQueue, getQueueDepth } from "./src/lib/queue";
+import { createQueueRetry, runWhileForeground } from "./src/lib/queueRetry";
+import { subscribeVaultDataChanges } from "./src/lib/vaultDataChanges";
 import {
   createForegroundDrainTrigger,
   type ForegroundDrainTrigger,
@@ -240,8 +242,28 @@ export default function App() {
     return () => sub.remove();
   }, [queueDrainTrigger]);
 
+  // The kick above fires once per foreground. While the app then stays open with
+  // captures still waiting, retry on a backoff timer (lib/queueRetry.ts) so they
+  // finish once the provider is reachable again, without another app switch.
+  useEffect(
+    () =>
+      runWhileForeground(
+        AppState,
+        createQueueRetry({
+          drain: () => drainQueue({ background: true }),
+          getDepth: getQueueDepth,
+          subscribe: (onChange) =>
+            subscribeVaultDataChanges((change) => {
+              if (change.queue) onChange();
+            }),
+        }),
+      ),
+    [],
+  );
+
   // Syncthing has no portable SAF watcher. Reconcile lazily on foreground,
   // never on the capture path; cached UI remains available while the scan runs.
+  // The result reaches an already-open screen through lib/vaultDataChanges.ts.
   useEffect(() => {
     const kickVaultRefresh = () => {
       void refreshActiveVault().catch(() => undefined);

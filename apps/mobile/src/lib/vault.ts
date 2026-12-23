@@ -458,13 +458,18 @@ export async function getNoteIndex(profileId?: string, rootOverride?: Root): Pro
  * common capture path, where the URI + content just written are already known,
  * so no full vault rescan is needed. No-op when there is no cached index yet
  * (the next getNoteIndex builds it fresh, which would include this note anyway).
+ * A first scan already running may have read the note before this write, so the
+ * row is still journaled for that scan to merge.
+ *
+ * Returns false when the row was refused because the note can't be shown to live
+ * under this root: the cached index does not cover the write.
  */
 export async function upsertNoteInIndex(
   uri: string,
   markdown: string,
   profileId?: string,
   rootOverride?: Root,
-): Promise<void> {
+): Promise<boolean> {
   const { key, root } = await indexScope(profileId, rootOverride);
   // The uri is authoritative; the mode round-trip is only a fallback. Before
   // Notes/ had a mode of its own, subdirForMode alone recorded "Ideas" for a
@@ -474,24 +479,31 @@ export async function upsertNoteInIndex(
   // mode collapse is the best guess left.
   const subdir = subdirForUri(uri) ?? subdirForMode(inferNoteMode(uri));
   const entry = buildNoteEntry(uri, subdir, markdown);
-  await serializeCacheWrite(async () => {
+  return serializeCacheWrite(async () => {
+    const state = indexMutationState(key);
     const cached = await loadScopedNoteIndex(key);
-    if (!cached) return;
+    if (!cached) {
+      if (state.activeRefreshStarts.size === 0) return true;
+      if (!noteBelongsToRoot(uri, root.uri)) return false;
+      state.revision += 1;
+      state.pendingUpserts.push({ revision: state.revision, entry });
+      return true;
+    }
     const idx = cached.notes.findIndex((n) => n.uri === uri);
     // A row from this root-pinned scan is positive ownership evidence even
     // for SAF providers with opaque document ids. New rows need containment.
-    if (idx === -1 && !noteBelongsToRoot(uri, root.uri)) return;
+    if (idx === -1 && !noteBelongsToRoot(uri, root.uri)) return false;
     const notes =
       idx === -1
         ? [...cached.notes, entry]
         : cached.notes.map((n, i) => (i === idx ? entry : n));
-    const state = indexMutationState(key);
     state.revision += 1;
     state.pendingUpserts.push({ revision: state.revision, entry });
     await AsyncStorage.setItem(
       key,
       JSON.stringify({ builtAt: cached.builtAt, notes }),
     );
+    return true;
   });
 }
 

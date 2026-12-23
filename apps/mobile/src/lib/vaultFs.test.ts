@@ -94,7 +94,7 @@ describe.each([
     native().mockResolvedValue(undefined);
   });
 
-  it.each(["ab$c", "abcde", "ab=c", "a", "ab=", "=abc", 42 as unknown as string])(
+  it.each(["ab$c", "abcde", "ab=c", "a", "ab=", "=abc", "ab\vcd", "ab\fcd", "abcd\f", 42 as unknown as string])(
     "rejects %j without touching the native write",
     async (bad) => {
       await expect(vaultFsFor(isSaf).writeBinaryBytes("uri", bad)).rejects.toThrow();
@@ -102,7 +102,7 @@ describe.each([
     },
   );
 
-  it.each(["", "abcd", "abc", "ab", "ab==", "abc=", "ab\ncd\r\nef==", "+/+/"])(
+  it.each(["", "abcd", "abc", "ab", "ab==", "abc=", "ab\ncd\r\nef==", "ab c\td", "+/+/"])(
     "passes %j through unchanged",
     async (ok) => {
       await vaultFsFor(isSaf).writeBinaryBytes("uri", ok);

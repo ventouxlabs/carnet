@@ -92,6 +92,8 @@ import { MIN_TAP_TARGET, useCarnetTheme } from "../lib/theme";
 import { useKarakeepExport } from "../lib/useKarakeepExport";
 import { useNoteAudioPlayer } from "../lib/useNoteAudioPlayer";
 import { useNoteEditSession } from "../lib/useNoteEditSession";
+import { useJournalEntryHold } from "../lib/journalEntryHold";
+import { useOpenNoteUpdates } from "../lib/useVaultDataChanges";
 import {
   loadCachedNoteIndex,
   resolveNoteEntry,
@@ -569,6 +571,31 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
     };
   }, [body, missing, entry.mode, entry.title, entry.filepath, profileId]);
 
+  const busy = {
+    reEnriching,
+    transcribing,
+    exportingKarakeep: karakeep.exportingKarakeep,
+    enhancing,
+    attachingPhoto,
+  };
+  const actionsBusy = isActionsBusy(busy);
+
+  // A queue drain or a foreground refresh can change this very note while it is
+  // open. Never under an edit or a running action: both work from this `body`.
+  const beginNoteWrite = useOpenNoteUpdates({
+    filepath: entry.filepath,
+    vaultContext,
+    blocked: loading || edit.editMode || actionsBusy,
+    onContent: (content) => {
+      setBody(content);
+      setMissing(false);
+    },
+  });
+
+  // Save writes the whole day file back from the draft: a drain that finished a
+  // raw entry meanwhile would be undone, with no queue row left to redo it.
+  useJournalEntryHold(entry.mode === "journal" && edit.editMode);
+
   // Link a related note INTO this one as a persisted [[wikilink]] under a
   // "## Related" section. The insert is pure + deduped (insertRelatedLink); the
   // screen owns the disk write. A failed write surfaces through the existing
@@ -580,6 +607,7 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
     async (linkTarget: string, displayTitle = linkTarget) => {
       if (linkingRelatedRef.current) return;
       linkingRelatedRef.current = true;
+      const endWrite = beginNoteWrite();
       try {
         const { next, changed } = insertRelatedLink(body, linkTarget);
         if (changed) {
@@ -604,10 +632,11 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
         const msg = e instanceof Error ? e.message : String(e);
         if (mountedRef.current) setEditError(msg);
       } finally {
+        endWrite();
         linkingRelatedRef.current = false;
       }
     },
-    [body, entry.filepath, setEditError],
+    [beginNoteWrite, body, entry.filepath, setEditError],
   );
 
   // Push (not navigate) so the related note stacks on top and Back returns
@@ -657,13 +686,6 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
   const noteTags = tagsForNote(body);
   // One banner slot: the most actionable issue wins instead of five banners
   // stacking above the note. (The missing-file case takes over the whole screen.)
-  const busy = {
-    reEnriching,
-    transcribing,
-    exportingKarakeep: karakeep.exportingKarakeep,
-    enhancing,
-    attachingPhoto,
-  };
   const issue = activeIssue({
     editError: edit.editError,
     archiveError,
@@ -698,7 +720,6 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
       })
     : null;
   const inlineBusyLabel = busyLabel(busy);
-  const actionsBusy = isActionsBusy(busy);
   // Every secondary action dismisses the sheet first, then dispatches — the
   // sheet is a menu, not a surface any of these report progress back into.
   const runReEnrich = (run: () => Promise<void>) => {

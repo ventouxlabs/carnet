@@ -6,7 +6,7 @@
 // distraction-free input, draft restore/autosave, the metadata sheet, the
 // save-first Send path, and the degraded-enrichment state.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Alert } from "react-native";
 import { PaperProvider } from "react-native-paper";
 
@@ -164,7 +164,8 @@ import { writeRawIdea, rewriteRawIdea, enrichIdeaInPlace } from "../lib/ideaSave
 import { getSettings } from "../lib/settings";
 import { enrichIdea, enrichJournal, enrichPerson } from "../lib/dispatcher";
 import { recordCapture, removeFromHistoryByFilepath } from "../lib/storage";
-import { enqueue } from "../lib/queue";
+import { enqueue, getQueueDepth } from "../lib/queue";
+import { publishVaultDataChange } from "../lib/vaultDataChanges";
 import { saveRawPersonOffline } from "../lib/personOfflineSave";
 import { enrichRawPersonInPlace } from "../lib/personSaveFirst";
 import { saveRawJournalOffline } from "../lib/journalOfflineSave";
@@ -258,6 +259,18 @@ describe("CaptureScreen (idea)", () => {
     // Send exists but is disabled with no text — clicking must be a no-op.
     fireEvent.click(screen.getByText("Save"));
     expect(writeRawIdea).not.toHaveBeenCalled();
+  });
+
+  it("updates the waiting count while open when captures drain elsewhere", async () => {
+    vi.mocked(getQueueDepth).mockResolvedValue(2);
+    renderScreen();
+    expect(await screen.findByText(/2 notes saved, waiting/)).toBeTruthy();
+    vi.mocked(getQueueDepth).mockResolvedValue(1);
+    act(() => publishVaultDataChange({ vaults: [], queue: true }));
+    expect(await screen.findByText(/1 note saved, waiting/)).toBeTruthy();
+    vi.mocked(getQueueDepth).mockResolvedValue(0);
+    act(() => publishVaultDataChange({ vaults: [], queue: true }));
+    await waitFor(() => expect(screen.queryByText(/saved, waiting/)).toBeNull());
   });
 
   it("explains why Save is disabled, and hides the hint once there is text", async () => {
