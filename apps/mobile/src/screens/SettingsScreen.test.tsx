@@ -597,6 +597,31 @@ describe("SettingsScreen", () => {
     });
   });
 
+  describe("messages stay on screen", () => {
+    // A Snackbar inside the ScrollView is positioned at the bottom of the page
+    // CONTENT, so "Base URL is required" showed up a full page below the
+    // Save provider button that caused it.
+    it("shows a provider validation error outside the scrolling page", async () => {
+      renderScreen();
+      fireEvent.change(await screen.findByDisplayValue("https://llm.grepon.cc"), {
+        target: { value: "" },
+      });
+      fireEvent.click(screen.getByText("Save provider"));
+
+      const message = await screen.findByText("Base URL is required");
+      expect(screen.getByTestId("settings-scroll").contains(message)).toBe(false);
+      expect(savePersistedOnly).not.toHaveBeenCalled();
+    });
+
+    it("shows the saved confirmation outside the scrolling page", async () => {
+      renderScreen();
+      fireEvent.click(await screen.findByText("Save"));
+
+      const message = await screen.findByText("Settings saved");
+      expect(screen.getByTestId("settings-scroll").contains(message)).toBe(false);
+    });
+  });
+
   describe("LLM provider section", () => {
     it("switching the active provider persists it", async () => {
       renderScreen();

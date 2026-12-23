@@ -9,7 +9,8 @@
 // in Search pre-filtered, NOT the old TagBrowser drill-down), plus the
 // screen's three data states (loading, tags, empty).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { PaperProvider } from "react-native-paper";
 
 import { carnetLight } from "../lib/theme";
@@ -22,6 +23,20 @@ vi.mock("@react-navigation/native", async () => {
     // Real useFocusEffect fires on screen focus; in tests, mount = focus.
     useFocusEffect: (cb: () => void | (() => void)) => {
       useEffect(cb, [cb]);
+    },
+  };
+});
+
+// react-native-web's RefreshControl drops onRefresh (no pull gesture in a
+// browser), so keep the handler the screen passes for the test to call.
+const refreshControl = vi.hoisted(() => ({ onRefresh: undefined as (() => void) | undefined }));
+vi.mock("react-native", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-native")>();
+  return {
+    ...actual,
+    RefreshControl: ({ onRefresh, children }: { onRefresh?: () => void; children?: ReactNode }) => {
+      refreshControl.onRefresh = onRefresh;
+      return children;
     },
   };
 });
@@ -44,7 +59,7 @@ vi.mock("../lib/vaultRoot", () => ({
 }));
 
 import TagBrowserScreen from "./TagBrowserScreen";
-import { getTagIndex } from "../lib/vault";
+import { getTagIndex, refreshTagIndex } from "../lib/vault";
 import { refreshActiveVault } from "../lib/vaultRefreshService";
 
 type ScreenProps = Parameters<typeof TagBrowserScreen>[0];
@@ -118,5 +133,17 @@ describe("TagBrowserScreen", () => {
     renderScreen();
     await screen.findByText("#qa-test");
     expect(screen.getByText(/^Updated \d\d:\d\d$/)).toBeTruthy();
+  });
+
+  it("shows a refresh failure outside the scrolling list", async () => {
+    renderScreen();
+    await screen.findByText("#qa-test");
+    vi.mocked(refreshTagIndex).mockRejectedValueOnce(new Error("folder gone"));
+    await act(async () => {
+      refreshControl.onRefresh?.();
+    });
+
+    const message = await screen.findByText(/Refresh failed .* folder gone/);
+    expect(screen.getByTestId("tags-scroll").contains(message)).toBe(false);
   });
 });
