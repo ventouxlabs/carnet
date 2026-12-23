@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Platform, ScrollView, StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { type LayoutChangeEvent, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { StorageAccessFramework } from "expo-file-system/legacy";
 import {
   Banner,
@@ -14,6 +14,7 @@ import {
   Portal,
 } from "react-native-paper";
 
+import type { RootStackParamList } from "../../App";
 import {
   dismissMigrationBanner,
   getSettings,
@@ -31,6 +32,7 @@ import {
   normaliseVaultProfileState,
   removeVaultProfile,
   setActiveVaultProfile,
+  setActiveVaultRoot,
   type VaultProfileState,
 } from "../lib/vaultProfiles";
 import { captureVaultContext } from "../lib/vaultContext";
@@ -65,7 +67,9 @@ import {
 import * as captureNotification from "../lib/captureNotification";
 import { VoiceSetupCheck } from "../voice/VoiceSetupCheck";
 
-export default function SettingsScreen() {
+type Props = { route?: { params?: RootStackParamList["Settings"] } };
+
+export default function SettingsScreen({ route }: Props = {}) {
   const theme = useCarnetTheme();
   const themePreference = useThemePreference();
   const [form, setForm] = useState<FormState | null>(null);
@@ -93,6 +97,12 @@ export default function SettingsScreen() {
   const [vaultProfiles, setVaultProfiles] = useState<VaultProfileState | null>(null);
   const [newVaultName, setNewVaultName] = useState("");
   const [newVaultRoot, setNewVaultRoot] = useState("");
+  const [addingVault, setAddingVault] = useState(false);
+  const sweepRef = useRef<Promise<unknown>>(Promise.resolve());
+  const scrollRef = useRef<ScrollView>(null);
+  /** Opened from "Pick a folder": hold the page at Storage while the sections
+   * above it load and push it down, until the user scrolls for themselves. */
+  const followStorageRef = useRef(route?.params?.focus === "storage");
   /** Set while asking whether a vault change may drop an unsaved folder. */
   const [discardThen, setDiscardThen] = useState<{ run: () => void } | null>(null);
 
@@ -237,39 +247,41 @@ export default function SettingsScreen() {
     }
     setSaved(true);
 
-    // Pre-vault migration (#172): sweeps on EVERY save that leaves a real
-    // vault folder configured, not just the first — migratePreVaultNotes is
-    // cheap and self-guarding when there's nothing to do (empty internal
-    // root, or source === target when no folder is configured), so this is
-    // also the retry path for a note a PRIOR sweep failed to move (a
-    // transient read error, a revoked SAF grant that's since been re-granted,
-    // etc.) — those notes must not stay invisible forever just because the
-    // first attempt already ran once.
-    const nextPath = form.captureFolderPath.trim();
-    if (nextPath) {
-      void (async () => {
-        try {
-          const migration = await migratePreVaultNotes();
-          if (migration.migrated > 0 || migration.failed > 0) {
-            const parts: string[] = [];
-            if (migration.migrated > 0) {
-              parts.push(
-                `Moved ${migration.migrated} earlier capture${migration.migrated === 1 ? "" : "s"} into your vault`,
-              );
-            }
-            if (migration.failed > 0) {
-              parts.push(
-                `${migration.failed} couldn't be moved and stayed on-device`,
-              );
-            }
-            setMigrationMessage(parts.join(" — "));
-          }
-        } catch (e: unknown) {
-          setMigrationMessage(
-            errorMessage(e, "Couldn't check for earlier captures to migrate"),
+    if (form.captureFolderPath.trim()) void sweepPreVaultNotes();
+  };
+
+  // Pre-vault migration (#172): sweeps on EVERY save or folder pick that leaves a real
+  // vault folder configured, not just the first — migratePreVaultNotes is
+  // cheap and self-guarding when there's nothing to do (empty internal
+  // root, or source === target when no folder is configured), so this is
+  // also the retry path for a note a PRIOR sweep failed to move (a
+  // transient read error, a revoked SAF grant that's since been re-granted,
+  // etc.) — those notes must not stay invisible forever just because the
+  // first attempt already ran once.
+  // One at a time: a pick followed quickly by Save must not move a note twice.
+  const sweepPreVaultNotes = async () => {
+    const run = sweepRef.current.then(() => migratePreVaultNotes());
+    sweepRef.current = run.catch(() => undefined);
+    try {
+      const migration = await run;
+      if (migration.migrated > 0 || migration.failed > 0) {
+        const parts: string[] = [];
+        if (migration.migrated > 0) {
+          parts.push(
+            `Moved ${migration.migrated} earlier capture${migration.migrated === 1 ? "" : "s"} into your vault`,
           );
         }
-      })();
+        if (migration.failed > 0) {
+          parts.push(
+            `${migration.failed} couldn't be moved and stayed on-device`,
+          );
+        }
+        setMigrationMessage(parts.join(" — "));
+      }
+    } catch (e: unknown) {
+      setMigrationMessage(
+        errorMessage(e, "Couldn't check for earlier captures to migrate"),
+      );
     }
   };
 
@@ -362,18 +374,42 @@ export default function SettingsScreen() {
    * Carnet is Android-first per the README.
    */
   const pickCaptureFolder = async () => {
-    if (!form) return;
+    if (!form || !vaultProfiles) return;
     if (Platform.OS !== "android") return;
+    let picked: string;
     try {
       const res = await StorageAccessFramework.requestDirectoryPermissionsAsync();
-      if (res.granted && res.directoryUri) {
-        setForm({ ...form, captureFolderPath: res.directoryUri });
-      }
+      if (!res.granted || !res.directoryUri) return;
+      picked = res.directoryUri;
     } catch (e: unknown) {
       // Surface via Snackbar — do NOT write the error into the path field
       // (that would persist a broken capture folder on the next Save).
       setPickerError(errorMessage(e, "Folder picker failed"));
+      return;
     }
+    // A pick takes effect at once. Waiting for Save at the end of the page lost
+    // the folder whenever someone left first, and notes stayed in the sandbox.
+    // Other unsaved fields stay unsaved.
+    try {
+      await persistVaultProfiles(setActiveVaultRoot(vaultProfiles, picked));
+      setMigrationMessage(`Notes now save to ${captureFolderLabel(picked).replace(/^primary:/, "")}`);
+      void sweepPreVaultNotes();
+    } catch (e: unknown) {
+      setPickerError(errorMessage(e, "Couldn't save the folder"));
+      // The write may have landed before the failure: show what is durable.
+      try {
+        const persisted = await getSettings();
+        setVaultProfiles(normaliseVaultProfileState({
+          profiles: persisted.vaultProfiles,
+          activeProfileId: persisted.activeVaultProfileId,
+          legacyCaptureFolderPath: persisted.captureFolderPath,
+        }));
+      } catch {
+        // Keep the last known profiles.
+      }
+    }
+    // Also replaces typed text; after a failure it stays as a draft for Save.
+    setForm((current) => current && { ...current, captureFolderPath: picked });
   };
 
   /** New profiles need their own SAF picker: their root must be the granted
@@ -469,6 +505,7 @@ export default function SettingsScreen() {
       await persistVaultProfiles(next);
       setNewVaultName("");
       setNewVaultRoot("");
+      setAddingVault(false);
       setSaved(true);
     } catch (e: unknown) {
       setPickerError(errorMessage(e, "Couldn't add vault"));
@@ -485,9 +522,21 @@ export default function SettingsScreen() {
     }
   };
 
+  const keepStorageInView = (e: LayoutChangeEvent) => {
+    if (!followStorageRef.current) return;
+    scrollRef.current?.scrollTo({ y: e.nativeEvent.layout.y, animated: false });
+  };
+
   return (
     <View style={styles.screen}>
-      <ScrollView testID="settings-scroll" contentContainerStyle={styles.content}>
+      <ScrollView
+        ref={scrollRef}
+        testID="settings-scroll"
+        contentContainerStyle={styles.content}
+        onScrollBeginDrag={() => {
+          followStorageRef.current = false;
+        }}
+      >
         <Banner
           visible={showBanner}
           actions={[
@@ -521,10 +570,14 @@ export default function SettingsScreen() {
 
         <LlmProviderSection theme={theme} onError={setPickerError} />
 
-        <Text variant="titleMedium" style={styles.sectionTitle}>
+        <Text
+          variant="titleMedium"
+          style={styles.sectionTitle}
+          onLayout={keepStorageInView}
+        >
           Storage
         </Text>
-        {vaultProfiles && (
+        {vaultProfiles && vaultProfiles.profiles.length > 1 && (
           <>
             <HelperText type="info" visible>
               Vault profiles only register folders in Carnet. Removing one never deletes or moves its files.
@@ -542,15 +595,77 @@ export default function SettingsScreen() {
                 right={() => profile.id === vaultProfiles.activeProfileId ? <Text>Active</Text> : null}
               />
             ))}
-            {vaultProfiles.profiles.length > 1 && (
-              <Button
-                mode="text"
-                compact
-                onPress={() => confirmFolderDiscard(() => void removeVault(vaultProfiles.activeProfileId))}
-              >
-                Remove active profile
-              </Button>
-            )}
+            <Button
+              mode="text"
+              compact
+              onPress={() => confirmFolderDiscard(() => void removeVault(vaultProfiles.activeProfileId))}
+            >
+              Remove active profile
+            </Button>
+          </>
+        )}
+        <HelperText type="info" visible>
+          Where notes are saved — point this at your Syncthing-watched vault
+          folder so captures sync to your workstation.
+        </HelperText>
+        <TextInput
+          {...caretProps(theme)}
+          label="Capture folder"
+          mode="outlined"
+          autoCapitalize="none"
+          autoCorrect={false}
+          value={captureFolderLabel(form.captureFolderPath)}
+          onChangeText={(v) => update({ captureFolderPath: v })}
+          placeholder="(app sandbox folder by default)"
+        />
+        <HelperText type="info" visible>
+          Tap Pick folder to choose through the Android system picker — that
+          grants Carnet access to the folder, and is the reliable way to use
+          shared storage (e.g. a Syncthing folder). A typed path only works
+          where the app can already read, which on current Android it usually
+          can&apos;t. Carnet creates Ideas/, Journal/, Notes/, People/, Photos/
+          directly inside the chosen folder — pick the folder you want those to
+          live in, not the parent.
+        </HelperText>
+        {vaultProfiles && hasPendingFolder(form.captureFolderPath, vaultProfiles) && (
+          <HelperText type="error" visible>
+            Not saved yet. Tap Save at the bottom of this page.
+          </HelperText>
+        )}
+        <View style={styles.folderRow}>
+          <Button
+            mode="text"
+            icon="folder-open"
+            compact
+            onPress={pickCaptureFolder}
+            style={styles.folderBtn}
+          >
+            Pick folder
+          </Button>
+          {form.captureFolderPath.length > 0 && (
+            <Button
+              mode="text"
+              compact
+              onPress={() => update({ captureFolderPath: "" })}
+              style={styles.folderBtn}
+            >
+              Reset to default
+            </Button>
+          )}
+        </View>
+        {vaultProfiles && (
+          <Button
+            mode="text"
+            icon={addingVault ? "close" : "plus"}
+            compact
+            onPress={() => setAddingVault((open) => !open)}
+            style={styles.folderBtn}
+          >
+            {addingVault ? "Cancel adding a vault" : "Add another vault"}
+          </Button>
+        )}
+        {vaultProfiles && addingVault && (
+          <>
             <TextInput
               {...caretProps(theme)}
               label="New vault name"
@@ -585,50 +700,6 @@ export default function SettingsScreen() {
             </Button>
           </>
         )}
-        <HelperText type="info" visible>
-          Where notes are saved — point this at your Syncthing-watched vault
-          folder so captures sync to your workstation.
-        </HelperText>
-        <TextInput
-          {...caretProps(theme)}
-          label="Capture folder"
-          mode="outlined"
-          autoCapitalize="none"
-          autoCorrect={false}
-          value={captureFolderLabel(form.captureFolderPath)}
-          onChangeText={(v) => update({ captureFolderPath: v })}
-          placeholder="(app sandbox folder by default)"
-        />
-        <HelperText type="info" visible>
-          Tap Pick folder to choose through the Android system picker — that
-          grants Carnet access to the folder, and is the reliable way to use
-          shared storage (e.g. a Syncthing folder). A typed path only works
-          where the app can already read, which on current Android it usually
-          can&apos;t. Carnet creates Ideas/, Journal/, Notes/, People/, Photos/
-          directly inside the chosen folder — pick the folder you want those to
-          live in, not the parent.
-        </HelperText>
-        <View style={styles.folderRow}>
-          <Button
-            mode="text"
-            icon="folder-open"
-            compact
-            onPress={pickCaptureFolder}
-            style={styles.folderBtn}
-          >
-            Pick folder
-          </Button>
-          {form.captureFolderPath.length > 0 && (
-            <Button
-              mode="text"
-              compact
-              onPress={() => update({ captureFolderPath: "" })}
-              style={styles.folderBtn}
-            >
-              Reset to default
-            </Button>
-          )}
-        </View>
 
         <View style={styles.notificationSection}>
           <Text variant="titleMedium" style={styles.promptSectionTitle}>

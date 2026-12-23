@@ -64,6 +64,7 @@ import { resolveActiveProvider, UNKNOWN_PROVIDER_LABEL } from "../lib/llmProvide
 import { isOfflineCaptureError, shareDegradedNotice } from "../lib/captureErrorDecision";
 import { captureVaultContext, type VaultContext } from "../lib/vaultContext";
 import { resolveContextRoot } from "../lib/vaultRoot";
+import { SavedLocationHint } from "../components/SavedLocationHint";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ShareReceive">;
 
@@ -646,7 +647,7 @@ export default function ShareReceiveScreen({ navigation }: Props) {
         </View>
       ) : phase === "saved" ? (
         <Card style={styles.card}>
-          <Card.Title title="Saved to vault" />
+          <Card.Title title="Saved" />
           <Card.Content>
             {degradedReason ? (
               <Banner visible icon="alert" actions={[]} style={styles.degradedBanner}>
@@ -668,10 +669,7 @@ export default function ShareReceiveScreen({ navigation }: Props) {
                 {`Auto-transcribe failed: ${autoTranscribeError}`}
               </HelperText>
             ) : (
-              <HelperText type="info" visible>
-                Open Obsidian (or your editor) on the synced folder to read
-                and edit. Carnet is intake-only.
-              </HelperText>
+              <SavedLocationHint filepath={savedFilepath} />
             )}
           </Card.Content>
           <Card.Actions>

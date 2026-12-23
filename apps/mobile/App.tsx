@@ -65,7 +65,8 @@ installGlobalCrashHandler();
 export type RootStackParamList = {
   Home: undefined;
   Capture: { mode: CaptureMode };
-  Settings: undefined;
+  /** `focus: "storage"` opens the page at the folder setting. */
+  Settings: { focus?: "storage" } | undefined;
   ShareReceive: undefined;
   PhotoCapture: undefined;
   AudioCapture: undefined;

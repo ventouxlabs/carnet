@@ -5,13 +5,12 @@ copies that folder to your computer, directly between your devices.
 
 ## 1. Pick a folder in Carnet
 
-1. Open **Settings → Storage** and tap **Pick folder**.
+1. On Home, tap **Pick a folder**, or open **Settings → Storage** and tap **Pick folder**.
 2. Choose or create a folder on shared storage, for example `Documents/Carnet`, then tap
-   **Use this folder** and **Allow**.
-3. Scroll to the bottom of Settings and tap **Save**.
+   **Use this folder** and **Allow**. The choice is saved at once.
 
 Use the picker and not the text field: the picker is what grants access on current Android.
-Notes you made earlier move into the folder when you save. Before you pick one, notes live in
+Notes you made earlier move into the folder too. Before you pick one, notes live in
 Carnet's private storage, which Syncthing cannot read.
 
 ## 2. Install Syncthing
@@ -62,7 +61,7 @@ computer.
 |---------|----------|
 | Files do not sync | Check that both devices are online and share the same folder |
 | Syncing stops in the background | Set Syncthing-Fork's battery use to **Unrestricted** |
-| Captures are not in the folder | Choose the folder again with **Pick folder**, then **Save** |
+| Captures are not in the folder | Choose the folder again with **Pick folder** |
 | Two versions of a note | Both sides changed it. Syncthing names one `sync-conflict`, and Carnet shows a banner on Home to review it |
 
 ## Offline

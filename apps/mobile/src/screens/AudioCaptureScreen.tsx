@@ -49,6 +49,7 @@ import { isSttModelMissingMessage } from "../voice/sttOnboarding";
 import { triggerVoiceModelDownload } from "../voice/sttReadiness";
 import { captureVaultSnapshot } from "../lib/captureVaultSnapshot";
 import type { Root } from "../lib/vaultRoot";
+import { SavedLocationHint } from "../components/SavedLocationHint";
 
 // The recognizer package Speech Services by Google installs and downloads
 // its voice models through — same target VoiceButton's Play Store fallback
@@ -496,7 +497,7 @@ export default function AudioCaptureScreen({ navigation }: Props) {
     return (
       <View style={styles.content}>
         <Card style={styles.card}>
-          <Card.Title title="Saved to vault" />
+          <Card.Title title="Saved" />
           <Card.Content>
             <Text variant="bodySmall" selectable style={styles.body}>
               {savedFilepath ?? "(no path)"}
@@ -537,10 +538,7 @@ export default function AudioCaptureScreen({ navigation }: Props) {
                 <Button onPress={retryTranscribe}>Retry</Button>
               </View>
             ) : (
-              <HelperText type="info" visible>
-                Open Obsidian (or your editor) on the synced folder to listen
-                or annotate.
-              </HelperText>
+              <SavedLocationHint filepath={savedFilepath} />
             )}
           </Card.Content>
           <Card.Actions>

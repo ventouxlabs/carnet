@@ -109,11 +109,16 @@ vi.mock("../voice/VoiceReadinessBanner", () => ({
 // Mocked for two reasons: the real module's breach warn can fire as noise on
 // a slow CI collect phase (>3s between module eval and first render), and
 // mocking lets the wiring test below pin that Home actually reports.
+vi.mock("../lib/folderPrompt", () => ({
+  shouldPromptForFolder: vi.fn(async () => false),
+  dismissFolderPrompt: vi.fn(async () => undefined),
+}));
 vi.mock("../lib/startupTiming", () => ({ reportColdStart: vi.fn() }));
 
 import HomeScreen from "./HomeScreen";
 import { getRecentCaptures } from "../lib/storage";
 import { getSettings } from "../lib/settings";
+import { dismissFolderPrompt, shouldPromptForFolder } from "../lib/folderPrompt";
 import { getPendingExportCount } from "../lib/pendingSync";
 import { drainPendingKarakeepExports } from "../lib/pendingSyncRunner";
 import { listNoteFiles, listSyncConflictFiles } from "../lib/writer";
@@ -183,6 +188,21 @@ describe("HomeScreen", () => {
     const fab = screen.getByLabelText("Capture an idea (long-press for more modes)");
     expect(fab.textContent).toContain("New idea");
     expect(screen.getByText("Tap New idea below to make your first capture.")).toBeTruthy();
+  });
+
+  it("asks for a folder while notes are only in the app, and opens Settings at Storage", async () => {
+    vi.mocked(shouldPromptForFolder).mockResolvedValueOnce(true);
+    const { navigation } = renderScreen();
+    fireEvent.click(await screen.findByText("Pick a folder"));
+    expect(shouldPromptForFolder).toHaveBeenCalledWith("");
+    expect(navigation.navigate).toHaveBeenCalledWith("Settings", { focus: "storage" });
+  });
+
+  it("remembers Not now on the folder prompt", async () => {
+    vi.mocked(shouldPromptForFolder).mockResolvedValueOnce(true);
+    renderScreen();
+    fireEvent.click(await screen.findByText("Not now"));
+    expect(dismissFolderPrompt).toHaveBeenCalledTimes(1);
   });
 
   it("reads only the active profile's recents", async () => {

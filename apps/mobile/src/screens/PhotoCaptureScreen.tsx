@@ -45,6 +45,7 @@ import { getSettings } from "../lib/settings";
 import { captureVaultContext, type VaultContext } from "../lib/vaultContext";
 import { resolveActiveProvider, UNKNOWN_PROVIDER_LABEL } from "../lib/llmProviders";
 import { captureVaultSnapshot } from "../lib/captureVaultSnapshot";
+import { SavedLocationHint } from "../components/SavedLocationHint";
 
 type Props = NativeStackScreenProps<RootStackParamList, "PhotoCapture">;
 
@@ -327,7 +328,7 @@ export default function PhotoCaptureScreen({ navigation }: Props) {
     return (
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Card style={styles.card}>
-          <Card.Title title="Saved to vault" />
+          <Card.Title title="Saved" />
           <Card.Content>
             {degradedReason ? (
               <Banner
@@ -342,10 +343,7 @@ export default function PhotoCaptureScreen({ navigation }: Props) {
             <Text variant="bodySmall" selectable style={styles.body}>
               {savedFilepath ?? "(no path)"}
             </Text>
-            <HelperText type="info" visible>
-              Open Obsidian (or your editor) on the synced folder to read and
-              edit. Carnet is intake-only.
-            </HelperText>
+            <SavedLocationHint filepath={savedFilepath} />
           </Card.Content>
           <Card.Actions>
             {degradedReason ? (

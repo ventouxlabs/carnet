@@ -54,6 +54,7 @@ import { SyncStatusDot } from "../components/SyncStatusDot";
 import { refreshActiveVault } from "../lib/vaultRefreshService";
 import { useQueueChanges, useVaultIndexUpdates } from "../lib/useVaultDataChanges";
 import { resolveContextRoot } from "../lib/vaultRoot";
+import { dismissFolderPrompt, shouldPromptForFolder } from "../lib/folderPrompt";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Home">;
 
@@ -85,6 +86,8 @@ export default function HomeScreen({ navigation }: Props) {
   const [conflictFiles, setConflictFiles] = useState<NoteFileRef[]>([]);
   const [conflictDialogVisible, setConflictDialogVisible] = useState(false);
   const [conflictPairs, setConflictPairs] = useState<ConflictPair[]>([]);
+  // No capture folder yet: notes are in the app sandbox (lib/folderPrompt.ts).
+  const [askForFolder, setAskForFolder] = useState(false);
   // Selection mode: enter via long-press, toggle rows via tap, auto-exit
   // when selection empties or the screen blurs.
   const [selectionMode, setSelectionMode] = useState(false);
@@ -143,6 +146,8 @@ export default function HomeScreen({ navigation }: Props) {
     let context = { profileId: DEFAULT_VAULT_PROFILE_ID, rootUri: "" };
     try {
       context = captureVaultContext(await getSettings());
+      const ask = await shouldPromptForFolder(context.rootUri);
+      if (isCurrent()) setAskForFolder(ask);
     } catch {
       // Settings failures should not hide durable captures; default is the
       // only safe interpretation for pre-profile local state.
@@ -421,6 +426,29 @@ export default function HomeScreen({ navigation }: Props) {
         ]}
         ListHeaderComponent={
           <View style={{ gap: theme.carnet.spacing.md }}>
+            {askForFolder ? (
+              <Banner
+                visible
+                icon="folder-alert-outline"
+                style={{ borderRadius: theme.carnet.radius.md }}
+                actions={[
+                  {
+                    label: "Not now",
+                    onPress: () => {
+                      setAskForFolder(false);
+                      void dismissFolderPrompt();
+                    },
+                  },
+                  {
+                    label: "Pick a folder",
+                    onPress: () => navigation.navigate("Settings", { focus: "storage" }),
+                  },
+                ]}
+              >
+                Notes are only inside Carnet for now. Pick a folder to sync them
+                and keep them if you uninstall.
+              </Banner>
+            ) : null}
             <VoiceReadinessBanner />
             {karakeepPending > 0 ? (
               <Banner
