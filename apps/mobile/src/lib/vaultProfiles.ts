@@ -129,6 +129,20 @@ export function addVaultProfile(
   return { ...state, profiles: [...state.profiles, normalized] };
 }
 
+/** Point the active registration at another folder. No files move. */
+export function setActiveVaultRoot(
+  state: VaultProfileState,
+  rootUri: string,
+): VaultProfileState {
+  const active = activeVaultProfile(state);
+  return {
+    ...state,
+    profiles: state.profiles.map((p) =>
+      p.id === active.id ? { ...p, rootUri: rootUri.trim() } : p,
+    ),
+  };
+}
+
 /** Switch only the active registration. Unknown ids leave state unchanged. */
 export function setActiveVaultProfile(
   state: VaultProfileState,

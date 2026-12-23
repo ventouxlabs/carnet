@@ -13,6 +13,7 @@ import {
 } from "react-native-paper";
 
 import { TagInput } from "./TagInput";
+import { SavedLocationHint } from "./SavedLocationHint";
 import { LocationChip } from "./LocationChip";
 import { PlacesEditor } from "./PlacesEditor";
 import { MIN_TAP_TARGET, useCarnetTheme } from "../lib/theme";
@@ -388,10 +389,7 @@ export function CaptureSavedCard({
         <Text variant="bodySmall" selectable style={styles.previewRendered}>
           {savedFilepath ?? ""}
         </Text>
-        <HelperText type="info" visible>
-          Your note is in your vault folder. Open it in Obsidian to read or edit
-          it — Carnet only captures.
-        </HelperText>
+        <SavedLocationHint filepath={savedFilepath} />
       </Card.Content>
       <Card.Actions>
         {canEnrich ? (

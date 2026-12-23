@@ -42,6 +42,12 @@ export function internalVaultRoot(): Root {
   return { uri: `${base.replace(/\/$/, "")}/carnet`, fs: vaultFsFor(false) };
 }
 
+/** True for a file inside the app sandbox root: private to Carnet, unreadable
+ * by sync tools, and deleted with the app. */
+export function isInternalVaultPath(uri: string): boolean {
+  return uri.startsWith(`${internalVaultRoot().uri}/`);
+}
+
 /**
  * Resolve the root folder URI from settings.
  *   - empty / default → app sandbox carnet/

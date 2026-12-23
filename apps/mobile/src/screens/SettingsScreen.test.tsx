@@ -34,6 +34,7 @@ import { carnetLight } from "../lib/theme";
 import type { Settings } from "../lib/settings";
 import { buildDefaultProviders, type LlmProvider } from "../lib/llmProviders";
 import type { HealthResult } from "../lib/llmClient";
+import type { MigrationResult } from "../lib/vaultMigration";
 
 const customProvider: LlmProvider = {
   id: "custom-1",
@@ -182,10 +183,10 @@ vi.mock("../voice/VoiceSetupCheck", () => ({
 // lib/vaultMigration.test.ts — mocked here so these ADDITIVE tests exercise
 // only the SettingsScreen WIRING (does Save call it, does the count render),
 // per team-lead's follow-up: zero edits to the tests above this point.
-const migratePreVaultNotes = vi.fn(async () => ({
+const migratePreVaultNotes = vi.fn(async (): Promise<MigrationResult> => ({
   migrated: 0,
   failed: 0,
-  failures: [] as { subdir: string; name: string; error: string }[],
+  failures: [],
 }));
 vi.mock("../lib/vaultMigration", () => ({
   migratePreVaultNotes: () => migratePreVaultNotes(),
@@ -404,6 +405,10 @@ describe("SettingsScreen", () => {
       try {
         renderScreen();
 
+        // Hidden until asked for, so it cannot be mistaken for Pick folder.
+        await screen.findByText("Pick folder");
+        expect(screen.queryByText("Pick new vault folder")).toBeNull();
+        fireEvent.click(screen.getByText("Add another vault"));
         fireEvent.change(await screen.findByLabelText("New vault name"), {
           target: { value: "Agent test" },
         });
@@ -481,17 +486,108 @@ describe("SettingsScreen", () => {
       await screen.findByDisplayValue("primary:Carnet");
     }
 
+    /** Typed text is still a draft; only a picker choice is saved at once. */
+    async function typeFolder() {
+      renderScreen();
+      fireEvent.change(await screen.findByDisplayValue("file:///personal"), {
+        target: { value: "file:///draft" },
+      });
+    }
+
     async function addSecondVault() {
+      fireEvent.click(screen.getByText("Add another vault"));
       fireEvent.change(screen.getByLabelText("New vault name"), { target: { value: "Archive" } });
       fireEvent.click(screen.getByText("Add vault profile"));
       await screen.findByText("Archive");
     }
 
-    it("keeps a picked, unsaved folder when another profile is added", async () => {
-      const stored = seedStore(twoProfiles());
+    it("saves a picked folder at once, without touching other unsaved fields", async () => {
+      const stored = seedStore({ ...twoProfiles(), karakeepUrl: "https://kk.saved" });
+      (Platform as { OS: string }).OS = "android";
+      migratePreVaultNotes.mockResolvedValue({ migrated: 2, failed: 0, failures: [], targetUri: pickedUri });
+      renderScreen();
+      fireEvent.change(await screen.findByDisplayValue("https://kk.saved"), {
+        target: { value: "https://half.typed" },
+      });
+      fireEvent.click(screen.getByText("Pick folder"));
+
+      await waitFor(() => expect(rootsById(stored())).toEqual({ default: pickedUri, work: "file:///work" }));
+      expect(stored().karakeepUrl).toBe("https://kk.saved");
+      expect(screen.getByDisplayValue("https://half.typed")).toBeTruthy();
+      await waitFor(() => expect(setVaultContext).toHaveBeenCalledWith("default", pickedUri));
+      expect(await screen.findByText("Moved 2 earlier captures into Carnet")).toBeTruthy();
+      expect(screen.queryByText(/Not saved yet/)).toBeNull();
+    });
+
+    it("says where notes go after a pick", async () => {
+      seedStore(twoProfiles());
       await pickFolder();
+      expect(await screen.findByText("Notes now save to Carnet. Notes already in file:///personal stay there.")).toBeTruthy();
+    });
+
+    it("changes nothing when the picker is cancelled", async () => {
+      const stored = seedStore(twoProfiles());
+      requestDirectoryPermissionsAsync.mockResolvedValue({ granted: false, directoryUri: "" });
+      (Platform as { OS: string }).OS = "android";
+      renderScreen();
+      fireEvent.click(await screen.findByText("Pick folder"));
+      await waitFor(() => expect(requestDirectoryPermissionsAsync).toHaveBeenCalled());
+      expect(savePersistedOnly).not.toHaveBeenCalled();
+      expect(rootsById(stored()).default).toBe("file:///personal");
+    });
+
+    it("keeps the pick as an unsaved draft and says so when saving it fails", async () => {
+      const stored = seedStore(twoProfiles());
+      savePersistedOnly.mockRejectedValueOnce(new Error("disk full"));
+      await pickFolder();
+      expect(await screen.findByText(/Couldn't save the folder: disk full/)).toBeTruthy();
+      expect(screen.getByText(/Not saved yet/)).toBeTruthy();
+      expect(rootsById(stored()).default).toBe("file:///personal");
+      expect(migratePreVaultNotes).not.toHaveBeenCalled();
+      expect(setVaultContext).toHaveBeenLastCalledWith("default", "file:///personal");
+    });
+
+    it("does not revert a pick that landed before native routing failed", async () => {
+      const stored = seedStore(twoProfiles());
+      (Platform as { OS: string }).OS = "android";
+      renderScreen();
+      await screen.findByText("Pick folder");
+      setVaultContext.mockRejectedValueOnce(new Error("native down"));
+      fireEvent.click(screen.getByText("Pick folder"));
+      await screen.findByText(/Folder saved: .*Drive Inbox routing is unavailable/);
+      expect(migratePreVaultNotes).toHaveBeenCalled();
       await addSecondVault();
-      expect(screen.getByDisplayValue("primary:Carnet")).toBeTruthy();
+      expect(rootsById(stored()).default).toBe(pickedUri);
+    });
+
+    it("says that notes in the previous folder stay there", async () => {
+      seedStore({ ...twoProfiles(), captureFolderPath: "content://docs/tree/primary%3AWrong", vaultProfiles: [
+        { id: "default", name: "Personal", rootUri: "content://docs/tree/primary%3AWrong", createdAt: 0 },
+      ] });
+      await pickFolder();
+      expect(await screen.findByText("Notes now save to Carnet. Notes already in Wrong stay there.")).toBeTruthy();
+    });
+
+    it("applies the pick to a vault switch that finished while the picker was open", async () => {
+      const stored = seedStore(twoProfiles());
+      (Platform as { OS: string }).OS = "android";
+      renderScreen();
+      let choose: (r: { granted: boolean; directoryUri: string }) => void = () => undefined;
+      requestDirectoryPermissionsAsync.mockImplementationOnce(() => new Promise((r) => { choose = r; }));
+      fireEvent.click(await screen.findByText("Work"));
+      fireEvent.click(screen.getByText("Pick folder"));
+      await waitFor(() => expect(stored().activeVaultProfileId).toBe("work"));
+      await act(async () => choose({ granted: true, directoryUri: pickedUri }));
+      await waitFor(() => expect(rootsById(stored())).toEqual({ default: "file:///personal", work: pickedUri }));
+      expect(stored().activeVaultProfileId).toBe("work");
+    });
+
+    it("keeps a typed, unsaved folder when another profile is added", async () => {
+      const stored = seedStore(twoProfiles());
+      await typeFolder();
+      await addSecondVault();
+      expect(screen.getByDisplayValue("file:///draft")).toBeTruthy();
+      expect(screen.getByText(/Not saved yet/)).toBeTruthy();
       // Still pending: nothing durable changed for any existing profile.
       expect(rootsById(stored())).toMatchObject({ default: "file:///personal", work: "file:///work" });
     });
@@ -509,14 +605,14 @@ describe("SettingsScreen", () => {
 
     it("warns before a vault switch discards the folder, and never moves it to the other profile", async () => {
       const stored = seedStore(twoProfiles());
-      await pickFolder();
+      await typeFolder();
       fireEvent.click(screen.getByText("Work"));
       expect(await screen.findByText("Discard unsaved folder?")).toBeTruthy();
       expect(savePersistedOnly).not.toHaveBeenCalled();
 
       fireEvent.click(screen.getByText("Keep editing"));
       await waitFor(() => expect(screen.queryByText("Discard unsaved folder?")).toBeNull());
-      expect(screen.getByDisplayValue("primary:Carnet")).toBeTruthy();
+      expect(screen.getByDisplayValue("file:///draft")).toBeTruthy();
       expect(savePersistedOnly).not.toHaveBeenCalled();
 
       fireEvent.click(screen.getByText("Work"));
@@ -528,7 +624,7 @@ describe("SettingsScreen", () => {
 
     it("warns before removing the active profile discards the folder", async () => {
       const stored = seedStore(twoProfiles());
-      await pickFolder();
+      await typeFolder();
       fireEvent.click(screen.getByText("Remove active profile"));
       expect(await screen.findByText("Discard unsaved folder?")).toBeTruthy();
       expect(savePersistedOnly).not.toHaveBeenCalled();

@@ -18,10 +18,13 @@ const _files: Map<string, FileEntry> = new Map();
  * `file:///data/carnet` (documentDirectory below + "/carnet"), independent
  * of this. */
 let _captureFolderPath = "file:///vault";
+let _vaultProfiles: { id: string; name: string; rootUri: string; createdAt: number }[] | undefined;
 
 vi.mock("./settings", () => ({
   getSettings: vi.fn(async () => ({
     captureFolderPath: _captureFolderPath,
+    vaultProfiles: _vaultProfiles,
+    activeVaultProfileId: _vaultProfiles?.[0]?.id,
   })),
 }));
 
@@ -121,6 +124,7 @@ beforeEach(() => {
   _files.clear();
   _history.clear();
   _captureFolderPath = TARGET;
+  _vaultProfiles = undefined;
   _updateCaptureFilepathImpl = async (oldFilepath, newFilepath) => {
     const id = _history.get(oldFilepath);
     if (id === undefined) return;
@@ -132,7 +136,7 @@ beforeEach(() => {
 describe("migratePreVaultNotes", () => {
   it("is a no-op when the internal root has no notes", async () => {
     const result = await migratePreVaultNotes();
-    expect(result).toEqual({ migrated: 0, failed: 0, failures: [] });
+    expect(result).toMatchObject({ migrated: 0, failed: 0, failures: [] });
   });
 
   it("migrates a single note byte-identically", async () => {
@@ -141,7 +145,7 @@ describe("migratePreVaultNotes", () => {
 
     const result = await migratePreVaultNotes();
 
-    expect(result).toEqual({ migrated: 1, failed: 0, failures: [] });
+    expect(result).toMatchObject({ migrated: 1, failed: 0, failures: [] });
     expect(has(`${INTERNAL}/Ideas/my-idea.md`)).toBe(false); // source removed
     const targetUri = `${TARGET}/Ideas/my-idea.md`;
     expect(has(targetUri)).toBe(true);
@@ -157,7 +161,7 @@ describe("migratePreVaultNotes", () => {
 
     const result = await migratePreVaultNotes();
 
-    expect(result).toEqual({ migrated: 1, failed: 0, failures: [] });
+    expect(result).toMatchObject({ migrated: 1, failed: 0, failures: [] });
     expect(has(`${INTERNAL}/Photos/pic.jpg`)).toBe(false);
     expect(has(`${TARGET}/Photos/pic.jpg`)).toBe(true);
     expect(_files.get(`${TARGET}/Photos/pic.jpg`)!.content).toBe(
@@ -281,7 +285,7 @@ describe("migratePreVaultNotes", () => {
 
     const result = await migratePreVaultNotes();
 
-    expect(result).toEqual({ migrated: 0, failed: 0, failures: [] });
+    expect(result).toMatchObject({ migrated: 0, failed: 0, failures: [] });
     // Source untouched — the self-copy-then-delete guard fired.
     expect(has(`${INTERNAL}/Ideas/my-idea.md`)).toBe(true);
   });
@@ -294,7 +298,7 @@ describe("migratePreVaultNotes", () => {
 
     const result = await migratePreVaultNotes();
 
-    expect(result).toEqual({ migrated: 0, failed: 0, failures: [] });
+    expect(result).toMatchObject({ migrated: 0, failed: 0, failures: [] });
     expect(
       has(`${INTERNAL}/Ideas/note.sync-conflict-20260801-120000-ABC1234.md`),
     ).toBe(true);
@@ -346,8 +350,36 @@ describe("migratePreVaultNotes", () => {
     const result = await migratePreVaultNotes();
 
     // The note migration itself is unaffected — that's the important half.
-    expect(result).toEqual({ migrated: 1, failed: 0, failures: [] });
+    expect(result).toMatchObject({ migrated: 1, failed: 0, failures: [] });
     expect(has(`${INTERNAL}/Ideas/my-idea.md`)).toBe(false);
     expect(has(`${TARGET}/Ideas/my-idea.md`)).toBe(true);
+  });
+});
+
+describe("migratePreVaultNotes — overlapping and multi-vault sweeps", () => {
+  it("moves each note once when two sweeps are started together", async () => {
+    seed(`${INTERNAL}/Ideas/n.md`, "hello");
+    const [first, second] = await Promise.all([migratePreVaultNotes(), migratePreVaultNotes()]);
+    expect([first.migrated, second.migrated]).toEqual([1, 0]);
+    expect([..._files.keys()]).toEqual([`${TARGET}/Ideas/n.md`]);
+    expect(first.targetUri).toBe(TARGET);
+  });
+
+  it("still sweeps after an earlier sweep threw", async () => {
+    const { getSettings } = await import("./settings");
+    vi.mocked(getSettings).mockRejectedValueOnce(new Error("io"));
+    await expect(migratePreVaultNotes()).rejects.toThrow("io");
+    seed(`${INTERNAL}/Ideas/n.md`, "hello");
+    expect((await migratePreVaultNotes()).migrated).toBe(1);
+  });
+
+  it("leaves notes alone while another vault still uses the app sandbox", async () => {
+    _vaultProfiles = [
+      { id: "work", name: "Work", rootUri: TARGET, createdAt: 1 },
+      { id: "default", name: "Personal", rootUri: "", createdAt: 0 },
+    ];
+    seed(`${INTERNAL}/Ideas/personal.md`, "mine");
+    expect((await migratePreVaultNotes()).migrated).toBe(0);
+    expect(has(`${INTERNAL}/Ideas/personal.md`)).toBe(true);
   });
 });

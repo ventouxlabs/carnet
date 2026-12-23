@@ -33,7 +33,9 @@
  * itself (the note move is the half that matters — see migratePreVaultNotes).
  */
 
-import { internalVaultRoot, resolveRoot, type Root } from "./vaultRoot";
+import { internalVaultRoot, resolveProfileRoot, type Root } from "./vaultRoot";
+import { getSettings } from "./settings";
+import { activeVaultProfile, normaliseVaultProfileState } from "./vaultProfiles";
 import {
   listNoteFilesInRoot,
   readNote,
@@ -57,7 +59,14 @@ export interface MigrationResult {
    * `failures` for why. Never silently dropped. */
   failed: number;
   failures: MigrationFailure[];
+  /** Root the notes went to. It can differ from the active folder by the time
+   * the caller reports it, so name this one. */
+  targetUri?: string;
 }
+
+/** Tail of the running sweeps. Module-level, not per screen: leaving Settings
+ * mid-sweep and saving again must not copy the same note twice. */
+let sweepTail: Promise<unknown> = Promise.resolve();
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -148,12 +157,28 @@ async function migratePairedBinaries(
  * read back byte-identical (binaries are trusted on write-success — a
  * base64 read-back would double their memory footprint for no added safety
  * here, since a failed write already throws before reaching this point).
+ *
+ * Sweeps run one at a time, and the target is resolved when a sweep starts.
+ * While another registered vault still uses the internal root, its notes belong
+ * to that vault, so nothing moves.
  */
-export async function migratePreVaultNotes(): Promise<MigrationResult> {
-  const source = internalVaultRoot();
-  const target = await resolveRoot();
+export function migratePreVaultNotes(): Promise<MigrationResult> {
+  const run = sweepTail.then(sweep);
+  sweepTail = run.catch(() => undefined);
+  return run;
+}
 
-  if (source.uri === target.uri) {
+async function sweep(): Promise<MigrationResult> {
+  const source = internalVaultRoot();
+  const settings = await getSettings();
+  const state = normaliseVaultProfileState({
+    profiles: settings.vaultProfiles,
+    activeProfileId: settings.activeVaultProfileId,
+    legacyCaptureFolderPath: settings.captureFolderPath,
+  });
+  const target = resolveProfileRoot(activeVaultProfile(state));
+
+  if (state.profiles.some((p) => resolveProfileRoot(p).uri === source.uri)) {
     return { migrated: 0, failed: 0, failures: [] };
   }
 
@@ -211,5 +236,5 @@ export async function migratePreVaultNotes(): Promise<MigrationResult> {
     }
   }
 
-  return { migrated, failed: failures.length, failures };
+  return { migrated, failed: failures.length, failures, targetUri: target.uri };
 }
