@@ -83,6 +83,10 @@ jobs:
           mkdir -p release-assets
           cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk \
              "release-assets/carnet-$TAG.apk"
+          # R8 renames classes. This file turns a crash log back into real names,
+          # and it only fits the build it came from.
+          gzip -9 -c apps/mobile/android/app/build/outputs/mapping/release/mapping.txt \
+            > "release-assets/carnet-$TAG-mapping.txt.gz"
 
       - name: Publish GitHub Release
         env:
@@ -91,5 +95,6 @@ jobs:
         run: |
           gh release create "$TAG" \
             "release-assets/carnet-$TAG.apk" \
+            "release-assets/carnet-$TAG-mapping.txt.gz" \
             --title "$TAG" \
             --generate-notes

@@ -150,24 +150,22 @@ Not run on a phone: an unreadable encryption key (#337, #338); only the automate
 - [ ] **Rich editor: an edited save drops the blank line between frontmatter and body.** Seen on
   the phone 2026-12-23; not checked on v0.12.2.
 
-## Google Play recommendations to fix (v0.13.3 upload, 2026-12-24)
+## Google Play recommendations (v0.13.3 upload, 2026-12-24)
 
 Play Console raised both against version code 16. Neither blocks a release.
 
-- [ ] **Deprecated edge-to-edge APIs.** Play reports "Your app uses deprecated APIs or
-  parameters for edge-to-edge". A source search found status and navigation bar colour
-  calls in `react-native` (`StatusBarModule.kt`, `WindowUtil.kt`) and
-  `react-native-screens` (`ScreenWindowTraits.kt`); Play's own list of call sites has not
-  been compared yet. Expect the fix to come from upgrading those libraries. Done when a
-  new upload no longer shows the warning and the light, dark and keyboard-open screens
-  still look right on a phone.
-- [ ] **Code shrinking (R8) is off.** Play rates DEX optimization "Low" with 29.7 MB of
-  uncompressed DEX, and suggests AGP 9; React Native 0.81 pins AGP 8.11, so start with R8
-  on the current version. Shrinking can remove code that is only reached by reflection, so
-  test a release build on a phone: capture, share sheet, dictation, camera and OCR,
-  widget, notification capture, folder picker and saved keys. Keep the R8 mapping file
-  for each release and check that both the GitHub and Play builds still pass their
-  prebuild checks.
+- [ ] **Deprecated edge-to-edge APIs.** Nothing to change in Carnet: it already draws edge
+  to edge, and its own code never calls these APIs. A scan of the v0.13.3 bundle found 31
+  calls, all in libraries; R8 removes the unused ones and leaves 16, mainly in React
+  Native, `react-native-screens` and Google's Material library. The warning will probably
+  stay until those are updated, so look again after the next Expo SDK upgrade.
+- [x] **Code shrinking (R8)** is on for release builds of both versions, through
+  `expo-build-properties`. DEX went from 29.7 MB to 11.7 MB. Each GitHub Release carries
+  `carnet-vX.Y.Z-mapping.txt.gz`, which `retrace` needs to read a crash log. Resource
+  shrinking and R8's extra optimizations are still off.
+  Phone check on a Pixel 8 Pro (Android 17) passed: capture, Markdown editing, tasks, search,
+  Ask, text share, camera, audio, folder picker, capture notification, opening the rich editor.
+  Not checked: dictation (no speech service on that phone), widget, location, card scan.
 
 ## Landed, pending on-device verification
 
