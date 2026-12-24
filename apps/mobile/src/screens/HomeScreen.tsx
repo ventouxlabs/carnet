@@ -35,7 +35,9 @@ import {
 } from "../lib/vault";
 import { getSyncStatus, type SyncStatus } from "../lib/syncStatus";
 import {
+  dismissFailedRows,
   drainQueue,
+  isDismissableRow,
   listQueueRows,
   MAX_AUTO_RETRY_ATTEMPTS,
   type QueueRow,
@@ -399,6 +401,19 @@ export default function HomeScreen({ navigation }: Props) {
     }
   }, [reloadSyncStatus]);
 
+  // "Dismiss" — give up on enriching the failed captures listed in the dialog.
+  // Their notes are already saved. The queue-change subscription re-reads both
+  // the dialog and the header icon.
+  const dismissableIds = syncRows.filter(isDismissableRow).map((row) => row.id);
+  const dismissFailed = async () => {
+    try {
+      await dismissFailedRows(dismissableIds);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      console.warn("[Home] dismissing failed captures failed:", msg);
+    }
+  };
+
   const onCapture = useCallback(
     (target: CaptureTarget) => {
       if (target.kind === "photo") navigation.navigate("PhotoCapture");
@@ -598,7 +613,10 @@ export default function HomeScreen({ navigation }: Props) {
               </View>
             ))}
           </Dialog.Content>
-          <Dialog.Actions>
+          <Dialog.Actions style={styles.syncActions}>
+            {dismissableIds.length > 0 ? (
+              <Button onPress={() => void dismissFailed()}>Dismiss</Button>
+            ) : null}
             {syncStatus && syncStatus.pending > 0 ? (
               <Button onPress={() => void retryQueue()} loading={retrying}>
                 Retry now
@@ -705,6 +723,8 @@ const styles = StyleSheet.create({
   selectionTitle: { flex: 1, marginLeft: 4 },
   skeletonCard: { height: 96 },
   empty: { alignItems: "center", paddingVertical: 48 },
+  // Four buttons do not fit on one line of a phone.
+  syncActions: { flexWrap: "wrap" },
   syncRow: {
     flexDirection: "row",
     justifyContent: "space-between",
