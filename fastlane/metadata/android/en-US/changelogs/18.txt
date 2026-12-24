@@ -1,0 +1,3 @@
+- Images and other files shared from Downloads, photo and mail apps now save. Before, they could fail with an error.
+- When AI could not finish a note, the warning on Home can now be dismissed. Your note stays as you wrote it.
+- Carnet is a smaller download.
