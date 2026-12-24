@@ -103,7 +103,8 @@ it once rather than the three call sites.
 ## Releases (`.github/workflows/release.yml`)
 Push a tag matching `v*.*.*` (`git tag v0.3.0 && git push origin v0.3.0`) to
 build a release-signed APK and publish it as a GitHub Release with the APK
-attached (`carnet-vX.Y.Z.apk`), release notes auto-generated from merged PRs
+attached (`carnet-vX.Y.Z.apk`) plus the R8 mapping file that `retrace` needs to read
+crash logs (`carnet-vX.Y.Z-mapping.txt.gz`), release notes auto-generated from merged PRs
 since the last tag. Unlike the advisory per-PR `apk` job, this workflow
 **fails loudly** rather than falling back to debug signing if
 `CARNET_KEYSTORE_BASE64` is unset, and independently verifies the built APK's

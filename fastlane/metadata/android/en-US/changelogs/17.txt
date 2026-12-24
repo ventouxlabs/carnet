@@ -1,0 +1,2 @@
+- Images and other files shared from Downloads, photo and mail apps now save. Before, they could fail with an error.
+- Carnet is a smaller download.
