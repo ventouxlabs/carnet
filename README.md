@@ -24,7 +24,9 @@ and no Carnet server.
   <img src="website/img/home-dark.webp" width="24%" alt="Recent captures in dark mode">
 </p>
 
-Screenshots use sample notes, and the AI text in them was written for the demo.
+[Watch the 46-second video](https://www.youtube.com/watch?v=MAvsnjGwDb4) to see it working on a phone.
+
+The screenshots and video use sample notes, and the AI text in them was written for the demo.
 
 ## Get Carnet
 
