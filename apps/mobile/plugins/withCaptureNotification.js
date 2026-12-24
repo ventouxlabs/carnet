@@ -769,6 +769,11 @@ class DriveInboxActionService : Service() {
     const val ACTION_MARK_READ = "${packageName}.DRIVE_INBOX_MARK_READ"
     const val ACTION_DELIVER_PENDING = "${packageName}.DRIVE_INBOX_DELIVER_PENDING"
     const val EXTRA_RECEIPT_ID = "drive_inbox_receipt_id"
+    // The three keys below reach JS as task data and must match
+    // QuickIdeaTaskData in registerQuickIdeaTask.ts. Without the receipt, JS
+    // never completes the handoff: the first reply is replayed on every service
+    // start and later replies are dropped.
+    const val EXTRA_TASK_RECEIPT_ID = "receiptId"
     const val EXTRA_PROFILE_ID = "profileId"
     const val EXTRA_ROOT_URI = "rootUri"
   }
@@ -885,7 +890,7 @@ class DriveInboxActionService : Service() {
 
     val taskIntent = Intent(this, QuickIdeaTaskService::class.java).apply {
       putExtra(QuickIdeaReceiver.EXTRA_TEXT, handoff.text)
-      putExtra(EXTRA_RECEIPT_ID, handoff.receiptId)
+      putExtra(EXTRA_TASK_RECEIPT_ID, handoff.receiptId)
       putExtra(EXTRA_PROFILE_ID, handoff.vaultContext.profileId)
       putExtra(EXTRA_ROOT_URI, handoff.vaultContext.rootUri)
     }
