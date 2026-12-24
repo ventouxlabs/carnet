@@ -616,9 +616,10 @@ import android.content.Intent
 import android.os.Build
 
 /**
- * Restarts the capture notification service after device boot — but only
- * if the user previously enabled it (persisted in native SharedPreferences
- * by CaptureNotificationModule).
+ * Restarts the capture notification service after device boot or an app
+ * update (Android stops the service to install one) — but only if
+ * the user previously enabled it (persisted in native SharedPreferences by
+ * CaptureNotificationModule).
  *
  * Listens to ACTION_BOOT_COMPLETED (post-unlock) AND
  * LOCKED_BOOT_COMPLETED (pre-unlock, direct-boot aware). The latter
@@ -630,7 +631,8 @@ class BootReceiver : BroadcastReceiver() {
     val action = intent?.action ?: return
     if (action != Intent.ACTION_BOOT_COMPLETED &&
         action != "android.intent.action.LOCKED_BOOT_COMPLETED" &&
-        action != "android.intent.action.QUICKBOOT_POWERON") {
+        action != "android.intent.action.QUICKBOOT_POWERON" &&
+        action != Intent.ACTION_MY_PACKAGE_REPLACED) {
       return
     }
     val prefs = context.getSharedPreferences(
@@ -1060,6 +1062,9 @@ module.exports = function withCaptureNotification(config) {
               },
               {
                 $: { 'android:name': 'android.intent.action.QUICKBOOT_POWERON' },
+              },
+              {
+                $: { 'android:name': 'android.intent.action.MY_PACKAGE_REPLACED' },
               },
             ],
           },
