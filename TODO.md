@@ -150,6 +150,25 @@ Not run on a phone: an unreadable encryption key (#337, #338); only the automate
 - [ ] **Rich editor: an edited save drops the blank line between frontmatter and body.** Seen on
   the phone 2026-12-23; not checked on v0.12.2.
 
+## Google Play recommendations to fix (v0.13.3 upload, 2026-12-24)
+
+Play Console raised both against version code 16. Neither blocks a release.
+
+- [ ] **Deprecated edge-to-edge APIs.** Play reports "Your app uses deprecated APIs or
+  parameters for edge-to-edge". A source search found status and navigation bar colour
+  calls in `react-native` (`StatusBarModule.kt`, `WindowUtil.kt`) and
+  `react-native-screens` (`ScreenWindowTraits.kt`); Play's own list of call sites has not
+  been compared yet. Expect the fix to come from upgrading those libraries. Done when a
+  new upload no longer shows the warning and the light, dark and keyboard-open screens
+  still look right on a phone.
+- [ ] **Code shrinking (R8) is off.** Play rates DEX optimization "Low" with 29.7 MB of
+  uncompressed DEX, and suggests AGP 9; React Native 0.81 pins AGP 8.11, so start with R8
+  on the current version. Shrinking can remove code that is only reached by reflection, so
+  test a release build on a phone: capture, share sheet, dictation, camera and OCR,
+  widget, notification capture, folder picker and saved keys. Keep the R8 mapping file
+  for each release and check that both the GitHub and Play builds still pass their
+  prebuild checks.
+
 ## Landed, pending on-device verification
 
 Implementation below is merged; unchecked entries track physical/platform acceptance,
