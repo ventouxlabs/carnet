@@ -67,6 +67,8 @@ Nothing here gates features; the FOSS distribution channels are unaffected.
       `scripts/build-release-apk.sh --aab`.
 - [x] When the listing is live (2026-12-24, v0.13.3): say in the website guides that the capture
       notification is only in the GitHub version, and update "Get Carnet".
+- [x] **Automatic upload** (2026-12-24): `play-upload.yml` sends each release tag to
+      internal testing. The account setup in `docs/play-upload-setup.md` is the owner's.
 - [x] **Docs**: README "Get Carnet" section added — three channels, pricing,
       cross-upgrade caveat, PRIVACY.md link.
 
