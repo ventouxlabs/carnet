@@ -1,0 +1,1 @@
+- Every reply sent from the capture notification is now saved once. The Google Play version does not have this notification.
