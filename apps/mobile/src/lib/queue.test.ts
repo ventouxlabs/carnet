@@ -212,6 +212,7 @@ import {
   enqueue,
   getQueueCounts,
   getQueueDepth,
+  dismissFailedRows,
   drainQueue,
   listQueueRows,
   MAX_AUTO_RETRY_ATTEMPTS,
@@ -1378,5 +1379,44 @@ describe("drainQueue — notes and unknown modes", () => {
     expect(rows()).toHaveLength(1);
     expect(rows()[0].attempts).toBe(1);
     expect(rows()[0].last_error).toMatch(/Unsupported queued capture mode: task/);
+  });
+});
+
+describe("dismissFailedRows", () => {
+  const row = (id: string, payload: Record<string, unknown> | string, attempts = 10): Row => ({
+    id,
+    mode: typeof payload === "string" ? "idea" : String(payload.mode),
+    payload_json: typeof payload === "string" ? payload : JSON.stringify(payload),
+    created_at: 1,
+    attempts,
+    last_error: "401",
+  });
+
+  it("removes failed captures whose note is already saved", async () => {
+    seed([
+      row("idea", { mode: "idea", text: "a", filepath: "file:///a.md" }),
+      row("journal", { mode: "journal", transcript: "", notes: "b", date: "2026-12-25", pendingEntryId: "e1" }),
+    ]);
+    await dismissFailedRows(["idea", "journal"]);
+    expect(rows()).toEqual([]);
+  });
+
+  it("keeps every row that may hold the only copy, or can still be retried", async () => {
+    seed([
+      row("unsaved", { mode: "idea", text: "only copy" }),
+      row("unsaved-journal", { mode: "journal", transcript: "", notes: "only copy", date: "2026-12-25" }),
+      row("future", { mode: "task", filepath: "file:///t.md" }),
+      row("unreadable", "not json"),
+      row("waiting", { mode: "idea", text: "c", filepath: "file:///c.md" }, 9),
+    ]);
+    const ids = rows().map((r) => r.id);
+    await dismissFailedRows(ids);
+    expect(rows().map((r) => r.id)).toEqual(ids);
+  });
+
+  it("keeps a failed row the user was not shown", async () => {
+    seed([row("new", { mode: "idea", text: "a", filepath: "file:///a.md" })]);
+    await dismissFailedRows(["other"]);
+    expect(rows()).toHaveLength(1);
   });
 });

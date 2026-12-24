@@ -634,11 +634,36 @@ export async function getAllQueueRows(): Promise<QueueRow[]> {
 }
 
 /**
- * Clear all permanently-failed rows (attempts >= MAX_AUTO_RETRY_ATTEMPTS).
+ * True for a permanently failed row whose words are already in the vault, so
+ * removing it only gives up on the enrichment. Rows from older builds, rows from
+ * newer ones and rows that cannot be decrypted may hold the only copy: false.
  */
-export async function clearFailedRows(): Promise<void> {
+export function isDismissableRow(row: QueueRow): boolean {
+  if (row.attempts < MAX_AUTO_RETRY_ATTEMPTS) return false;
+  let payload: QueuePayload;
+  try {
+    payload = JSON.parse(row.payload_json) as QueuePayload;
+  } catch {
+    return false;
+  }
+  switch (payload?.mode) {
+    case "idea":
+    case "note":
+    case "person":
+      return !!payload.filepath;
+    case "journal":
+      return !!payload.pendingEntryId;
+    default:
+      return false;
+  }
+}
+
+/** Remove the given rows, keeping any that `isDismissableRow` rejects. Takes the
+ * ids the user was shown, so a row that failed since then stays visible. */
+export async function dismissFailedRows(ids: readonly string[]): Promise<void> {
   await withLock(async () => {
     const rows = await loadRows();
-    await saveRows(rows.filter((r) => r.attempts < MAX_AUTO_RETRY_ATTEMPTS));
+    await saveRows(rows.filter((r) => !(ids.includes(r.id) && isDismissableRow(r))));
   });
+  publishVaultDataChange({ vaults: [], queue: true });
 }

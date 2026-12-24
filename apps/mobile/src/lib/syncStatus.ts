@@ -41,8 +41,8 @@ export function deriveSyncStatus(
       failed,
       detail:
         `${failed} capture${failed === 1 ? "" : "s"} couldn't be enriched. ` +
-        "The raw notes are safe in your vault — open one to retry, or check " +
-        `the ${providerLabel} settings.`,
+        "The raw notes are safe in your vault — open one to retry, check " +
+        `the ${providerLabel} settings, or dismiss this and keep them as they are.`,
     };
   }
   if (pending > 0) {

@@ -83,6 +83,8 @@ vi.mock("../lib/syncStatus", () => ({
 vi.mock("../lib/queue", () => ({
   drainQueue: vi.fn(async () => {}),
   listQueueRows: vi.fn(async () => []),
+  dismissFailedRows: vi.fn(async () => {}),
+  isDismissableRow: (row: { attempts: number }) => row.attempts >= 10,
   MAX_AUTO_RETRY_ATTEMPTS: 10,
 }));
 
@@ -116,6 +118,8 @@ vi.mock("../lib/folderPrompt", () => ({
 vi.mock("../lib/startupTiming", () => ({ reportColdStart: vi.fn() }));
 
 import HomeScreen from "./HomeScreen";
+import { dismissFailedRows, listQueueRows } from "../lib/queue";
+import { getSyncStatus } from "../lib/syncStatus";
 import { getRecentCaptures } from "../lib/storage";
 import { getSettings } from "../lib/settings";
 import { dismissFolderPrompt, shouldPromptForFolder } from "../lib/folderPrompt";
@@ -353,5 +357,26 @@ describe("HomeScreen", () => {
       const calls = navigation.setOptions.mock.calls;
       expect(calls.some(([opts]) => typeof opts.headerRight === "function")).toBe(true);
     });
+  });
+
+  it("dismisses only the failed captures listed in the sync dialog", async () => {
+    vi.mocked(getSyncStatus).mockResolvedValue({ state: "error", pending: 1, failed: 1, detail: "1 failed" });
+    const base = { mode: "idea" as const, payload_json: "{}", created_at: 1, last_error: null };
+    vi.mocked(listQueueRows).mockResolvedValue([
+      { ...base, id: "failed", attempts: 10 },
+      { ...base, id: "waiting", attempts: 2 },
+    ]);
+    const { navigation } = renderScreen();
+    await screen.findByText("Jack's Baseball Team");
+    await waitFor(() => expect(getSyncStatus).toHaveBeenCalled());
+    const header = await waitFor(() => {
+      const options = navigation.setOptions.mock.calls.at(-1)?.[0];
+      expect(options?.headerRight).toBeTypeOf("function");
+      return options;
+    });
+    render(<PaperProvider theme={carnetLight}>{header.headerRight()}</PaperProvider>);
+    fireEvent.click(screen.getByLabelText(/^Sync status/));
+    fireEvent.click(await screen.findByText("Dismiss"));
+    await waitFor(() => expect(dismissFailedRows).toHaveBeenCalledWith(["failed"]));
   });
 });
