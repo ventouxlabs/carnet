@@ -31,6 +31,10 @@ jobs:
       - name: Lockfile integrity — check
         run: ./scripts/check-lockfile-integrity.sh
 
+      # Only runs for real on a release tag (play-upload.yml), so test it here.
+      - name: Google Play upload script
+        run: node --test scripts/upload-play-bundle.test.mjs
+
       - uses: actions/setup-node@v7
         with:
           node-version: '20'

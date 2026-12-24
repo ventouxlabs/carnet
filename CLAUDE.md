@@ -117,6 +117,13 @@ means rotation is change-controlled); if the keystore is ever rotated, that
 literal must be updated in the same PR — expect it in the diff, it isn't
 tampering.
 
+The same tag starts `.github/workflows/play-upload.yml`, which builds the Google Play
+variant and uploads it to **internal testing** only; production is promoted by hand. It is
+separate so a Google failure never blocks the GitHub Release, it checks the same pinned
+certificate literal, and its upload job is skipped until the two `PLAY_*` repository
+variables exist (`docs/play-upload-setup.md`). The tag must match `version` in `app.json`,
+and `changelogs/<versionCode>.txt` becomes the Play release notes (500 characters at most).
+
 ## Hard constraints (non-negotiable — from `docs/session-handoffs/`)
 - **App id is `com.ventouxlabs.carnet`** (renamed from `com.ventoux.carnet` on 2026-08-03).
   `apps/mobile/app.json` is the single source of truth — the config plugins and

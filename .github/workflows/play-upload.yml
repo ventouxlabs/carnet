@@ -1,0 +1,135 @@
+name: Google Play
+
+# Builds the Google Play bundle for a release tag and uploads it to INTERNAL
+# testing. Production is promoted by hand in the Play Console.
+#
+# Separate from release.yml so a Google problem never blocks the GitHub Release.
+# Run by hand (Actions → Google Play → Run workflow) it builds and checks the
+# bundle and uploads nothing to Google.
+#
+# Setup, once: docs/play-upload-setup.md. Until the two repository variables
+# exist, the upload job is skipped.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-upload
+  cancel-in-progress: false
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    env:
+      # Read at prebuild by app.config.js: leaves out the parts Play would refuse.
+      CARNET_CHANNEL: play
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Tag must match app.json
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION=$(jq -r .expo.version apps/mobile/app.json)
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::Tag $TAG does not match version $VERSION in apps/mobile/app.json." >&2
+            exit 1
+          fi
+
+      - uses: ./.github/actions/android-toolchain
+
+      # Same safety gate as release.yml: a tag can point at any commit.
+      - name: Type check + unit tests
+        run: |
+          cd apps/mobile
+          npx tsc --noEmit
+          npx vitest run
+
+      - name: Restore upload keystore
+        env:
+          CARNET_KEYSTORE_BASE64: ${{ secrets.CARNET_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$CARNET_KEYSTORE_BASE64" ]; then
+            echo "::error::CARNET_KEYSTORE_BASE64 is not set." >&2
+            exit 1
+          fi
+          echo "$CARNET_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/carnet-release.keystore"
+
+      - name: Build the bundle
+        env:
+          CARNET_KEYSTORE_PASSWORD: ${{ secrets.CARNET_KEYSTORE_PASSWORD }}
+          CARNET_KEY_ALIAS: ${{ secrets.CARNET_KEY_ALIAS }}
+          CARNET_KEY_PASSWORD: ${{ secrets.CARNET_KEY_PASSWORD }}
+        run: |
+          CARNET_KEYSTORE_FILE="$RUNNER_TEMP/carnet-release.keystore" \
+            apps/mobile/scripts/build-release-apk.sh --aab
+
+      - name: Verify the signature and the variant
+        run: |
+          AAB=apps/mobile/android/app/build/outputs/bundle/release/app-release.aab
+          # The upload key's certificate, the same literal as in release.yml.
+          WANT=e5f5ed37e098e0da7b09a59734845b21c986a18d1994bbdb670d01e3c7a3eaf7
+          jarsigner -verify "$AAB" | grep -q '^jar verified'
+          CERT=$(keytool -printcert -jarfile "$AAB" | sed -n 's/.*SHA256: //p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+          echo "Signer SHA-256: $CERT"
+          if [ "$CERT" != "$WANT" ]; then
+            echo "::error::The bundle is not signed with the upload key." >&2
+            exit 1
+          fi
+          unzip -p "$AAB" base/manifest/AndroidManifest.xml > "$RUNNER_TEMP/manifest.pb"
+          grep -aq "$(jq -r .expo.android.package apps/mobile/app.json)" "$RUNNER_TEMP/manifest.pb"
+          for part in com.google.android.gms.car.application CaptureForegroundService \
+            DriveInbox BootReceiver android.permission.FOREGROUND_SERVICE \
+            android.permission.POST_NOTIFICATIONS android.permission.SYSTEM_ALERT_WINDOW; do
+            if grep -aq "$part" "$RUNNER_TEMP/manifest.pb"; then
+              echo "::error::$part is in the bundle, so this is not the Google Play version." >&2
+              exit 1
+            fi
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: carnet-google-play-aab
+          path: apps/mobile/android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 14
+
+  # The only job that can reach Google. It installs no npm packages.
+  upload:
+    needs: [bundle]
+    if: >-
+      github.event_name == 'push' && github.ref_type == 'tag' &&
+      vars.PLAY_WORKLOAD_IDENTITY_PROVIDER != '' && vars.PLAY_SERVICE_ACCOUNT != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # keyless sign-in to Google
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: carnet-google-play-aab
+          path: ${{ runner.temp }}/play
+
+      - id: google
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: ${{ vars.PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          access_token_lifetime: 900s
+          create_credentials_file: false
+
+      - name: Upload to internal testing
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: node scripts/upload-play-bundle.mjs "$RUNNER_TEMP/play/app-release.aab"
