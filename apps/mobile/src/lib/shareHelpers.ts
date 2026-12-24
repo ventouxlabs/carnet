@@ -53,15 +53,6 @@ export function yamlQuote(v: string): string {
 }
 
 /**
- * Read a file from a share-intent path as base64. The intent provider may
- * hand carnet a `content://` URI (Photos via FileProvider, etc.) or a raw
- * `file://` path — they go through different APIs but produce the same
- * base64-encoded payload string.
- *
- * Throws whatever the underlying FileSystem / SAF call throws — caller
- * decides how to surface (typically the outer save() try/catch).
- */
-/**
  * Pick the readable URI for a shared file's bytes.
  *
  * expo-share-intent's `path` is often a RAW filesystem path
@@ -81,15 +72,42 @@ export function shareFileReadUri(file: {
   return file.contentUri || file.path;
 }
 
+/** The only content provider expo-file-system can read in place (its native
+ * `isSAFUri` check). It rejects every other content:// address with
+ * "Unsupported scheme for location". */
+const DIRECT_READ_PREFIX = "content://com.android.externalstorage";
+
+/**
+ * Read a shared file as base64, from a `content://` address or a `file://` path.
+ *
+ * Downloads, photo and mail apps each hand over content:// addresses from their
+ * own provider, which expo-file-system can copy but not read (seen on-device
+ * 2026-12-24 with an image shared from Downloads). Those go through a temporary
+ * cache file, removed afterwards whether or not the read worked.
+ *
+ * Throws whatever the underlying FileSystem / SAF call throws — caller
+ * decides how to surface (typically the outer save() try/catch).
+ */
 export async function readShareFileAsBase64(path: string): Promise<string> {
-  if (path.startsWith("content://")) {
-    return await StorageAccessFramework.readAsStringAsync(path, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
+  const encoding = FileSystem.EncodingType.Base64;
+  if (!path.startsWith("content://")) {
+    return await FileSystem.readAsStringAsync(path, { encoding });
   }
-  return await FileSystem.readAsStringAsync(path, {
-    encoding: FileSystem.EncodingType.Base64,
-  });
+  if (path.startsWith(DIRECT_READ_PREFIX)) {
+    return await StorageAccessFramework.readAsStringAsync(path, { encoding });
+  }
+  if (!FileSystem.cacheDirectory) {
+    throw new Error("No temporary storage is available to read the shared file.");
+  }
+  const unique = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const temp = `${FileSystem.cacheDirectory}carnet-share-${unique}`;
+  try {
+    await FileSystem.copyAsync({ from: path, to: temp });
+    return await FileSystem.readAsStringAsync(temp, { encoding });
+  } finally {
+    // Cleanup must not turn a good read into a failed save.
+    await FileSystem.deleteAsync(temp, { idempotent: true }).catch(() => undefined);
+  }
 }
 
 /**
