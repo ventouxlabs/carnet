@@ -1,18 +1,22 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Stub the native module so the import chain in shareHelpers.ts doesn't try
-// to load real expo-file-system off-device. Pure helpers (yamlQuote /
-// sanitizeShareString) don't touch it; the readShareFileAsBase64 helper is
-// covered by the integration path on device.
+// to load real expo-file-system off-device.
 vi.mock("expo-file-system/legacy", () => ({
   EncodingType: { Base64: "base64", UTF8: "utf8" },
+  cacheDirectory: "file:///cache/",
   readAsStringAsync: vi.fn(),
+  copyAsync: vi.fn(),
+  deleteAsync: vi.fn(),
   StorageAccessFramework: {
     readAsStringAsync: vi.fn(),
   },
 }));
 
+import * as FileSystem from "expo-file-system/legacy";
+
 import {
+  readShareFileAsBase64,
   sanitizeShareString,
   shareFileReadUri,
   yamlQuote,
@@ -41,6 +45,61 @@ describe("shareFileReadUri", () => {
     expect(
       shareFileReadUri({ path: "file:///cache/img.jpg", contentUri: "" }),
     ).toBe("file:///cache/img.jpg");
+  });
+});
+
+describe("readShareFileAsBase64", () => {
+  const read = vi.mocked(FileSystem.readAsStringAsync);
+  const safRead = vi.mocked(FileSystem.StorageAccessFramework.readAsStringAsync);
+  const copy = vi.mocked(FileSystem.copyAsync);
+  const remove = vi.mocked(FileSystem.deleteAsync);
+  const base64 = { encoding: "base64" };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    // Same rule as the native module: only externalstorage reads in place.
+    const nativeRead = async (uri: string) => {
+      if (uri.startsWith("content://") && !uri.startsWith("content://com.android.externalstorage")) {
+        throw new Error(`Unsupported scheme for location '${uri}'.`);
+      }
+      return "Ynl0ZXM=";
+    };
+    read.mockImplementation(nativeRead);
+    safRead.mockImplementation(nativeRead);
+    copy.mockResolvedValue(undefined);
+    remove.mockResolvedValue(undefined);
+  });
+
+  it.each([
+    "content://com.android.providers.downloads.documents/document/42",
+    "content://media/external/images/media/7",
+    "content://com.google.android.gm.sapi/message_attachment/1",
+  ])("reads %s through a temporary copy and removes it", async (uri) => {
+    await expect(readShareFileAsBase64(uri)).resolves.toBe("Ynl0ZXM=");
+    const { from, to } = copy.mock.calls[0][0];
+    expect(from).toBe(uri);
+    expect(to).toMatch(/^file:\/\/\/cache\/carnet-share-/);
+    expect(read).toHaveBeenCalledWith(to, base64);
+    expect(remove).toHaveBeenCalledWith(to, { idempotent: true });
+  });
+
+  it("removes the temporary copy and reports the error when the copy fails", async () => {
+    copy.mockRejectedValue(new Error("isn't readable"));
+    await expect(readShareFileAsBase64("content://media/1")).rejects.toThrow("isn't readable");
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it("still returns the bytes when removing the copy fails", async () => {
+    remove.mockRejectedValue(new Error("busy"));
+    await expect(readShareFileAsBase64("content://media/1")).resolves.toBe("Ynl0ZXM=");
+  });
+
+  it("reads files and externalstorage documents in place", async () => {
+    await readShareFileAsBase64("file:///cache/a.jpg");
+    await readShareFileAsBase64("content://com.android.externalstorage.documents/document/1");
+    expect(read).toHaveBeenCalledWith("file:///cache/a.jpg", base64);
+    expect(safRead).toHaveBeenCalledTimes(1);
+    expect(copy).not.toHaveBeenCalled();
   });
 });
 
