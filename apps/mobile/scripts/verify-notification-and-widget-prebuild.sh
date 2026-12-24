@@ -144,6 +144,7 @@ check_manifest_contains "CaptureForegroundService" "service: CaptureForegroundSe
 check_manifest_contains "foregroundServiceType=\"specialUse\"" "service type: specialUse"
 check_manifest_contains "PROPERTY_SPECIAL_USE_FGS_SUBTYPE" "subtype property"
 check_manifest_contains "BootReceiver" "receiver: BootReceiver"
+check_manifest_contains "android.intent.action.MY_PACKAGE_REPLACED" "receiver: restarts after an app update"
 check_manifest_contains "QuickIdeaReceiver" "receiver: QuickIdeaReceiver (B5)"
 check_manifest_contains "QuickIdeaTaskService" "service: QuickIdeaTaskService (B5)"
 check_manifest_contains "DriveInboxActionService" "service: DriveInboxActionService (Android Auto actions)"
