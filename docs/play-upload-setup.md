@@ -17,7 +17,8 @@ Create a project at <https://console.cloud.google.com/projectcreate>. Then open 
 PROJECT_ID=your-project-id
 
 gcloud config set project "$PROJECT_ID"
-gcloud services enable androidpublisher.googleapis.com iamcredentials.googleapis.com sts.googleapis.com
+gcloud services enable androidpublisher.googleapis.com iam.googleapis.com \
+  cloudresourcemanager.googleapis.com iamcredentials.googleapis.com sts.googleapis.com
 
 gcloud iam service-accounts create play-upload --display-name="Carnet Play upload"
 SA="play-upload@$PROJECT_ID.iam.gserviceaccount.com"
@@ -65,6 +66,9 @@ gh variable set PLAY_WORKLOAD_IDENTITY_PROVIDER --repo ventouxlabs/carnet --body
    It becomes the release notes, so do not describe GitHub-only features in it.
 2. Push the tag. The release appears under **Internal testing**.
 3. Try it, then choose **Promote release > Production** in the Play Console.
+
+Send or discard any other saved changes in the Play Console before pushing a tag. Google's
+documentation does not say whether an upload also submits those.
 
 ## When it fails
 
