@@ -18,16 +18,20 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top"><a class="brand" href="../index.html"><img src="../img/icon.svg" alt="" width="32" height="32">Carnet</a>
-<nav aria-label="Main"><a href="../guides/index.html">Guides</a><a href="https://github.com/ventouxlabs/carnet">Source</a><a class="btn small" href="https://github.com/ventouxlabs/carnet/releases/latest">Download</a></nav></header>
+<nav aria-label="Main"><a href="../guides/index.html">Guides</a><a href="https://github.com/ventouxlabs/carnet">Source</a><a class="btn small" href="../index.html#get">Download</a></nav></header>
 <main id="main">
 <article class="guide"><p class="crumb"><a href="index.html">Guides</a></p>
 <h1>Get started</h1>
 <p class="lede">You need an Android phone running Android 7 or newer. An AI provider and a sync tool can wait until later.</p>
 <h2>1. Install the app</h2>
+<p>On the phone, open <a href="https://play.google.com/store/apps/details?id=com.ventouxlabs.carnet">Carnet on Google Play</a> and tap <strong>Install</strong>. It updates like your other apps.</p>
+<h3>Or install the APK from GitHub</h3>
 <ol><li>On the phone, open the <a href="https://github.com/ventouxlabs/carnet/releases/latest">latest release</a> and download the file ending in <code>.apk</code>.</li>
 <li>Open it. Android asks whether your browser may install apps. Allow it, then go back and tap <strong>Install</strong>.</li></ol>
-<p>Carnet does not update itself. Download the next release and open it to update; your notes and settings stay. An app such as <a href="https://github.com/ImranR98/Obtainium">Obtainium</a> can watch GitHub releases for you.</p>
-<details><summary>Check that the APK is genuine</summary><p>Every release is signed with the same certificate. With the Android build tools installed, run:</p>
+<p>The GitHub version does not update itself. Download the next release and open it to update; your notes and settings stay. An app such as <a href="https://github.com/ImranR98/Obtainium">Obtainium</a> can watch GitHub releases for you.</p>
+<h3 id="versions">Which version to choose</h3>
+<p>Both are free. The GitHub version also has the persistent capture notification and its Android Auto inbox. Choose one and stay with it: they are signed differently, so switching means uninstalling first. That clears Carnet's settings, saved keys and any notes kept only inside the app.</p>
+<details><summary>Check that the APK is genuine</summary><p>Every GitHub release is signed with the same certificate. With the Android build tools installed, run:</p>
 <pre tabindex="0"><code>apksigner verify --print-certs carnet-vX.Y.Z.apk</code></pre>
 <p>The SHA-256 digest should be:</p><pre tabindex="0"><code>e5f5ed37e098e0da7b09a59734845b21c986a18d1994bbdb670d01e3c7a3eaf7</code></pre></details>
 <h2>2. Pick a folder</h2>

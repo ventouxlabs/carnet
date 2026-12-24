@@ -30,15 +30,18 @@ The screenshots and video use sample notes, and the AI text in them was written 
 
 ## Get Carnet
 
-Download the APK from the [latest release](https://github.com/ventouxlabs/carnet/releases/latest)
-(about 110 MB, Android 7 or newer) and open it on your phone. Then pick a folder under
-**Settings → Storage** so your notes land somewhere you can sync.
+Carnet is free and needs Android 7 or newer. Install it from either place:
 
-GitHub is the only place to get Carnet today. It is not on F-Droid or
-[IzzyOnDroid](docs/fdroid/izzyondroid-submission.md), a free Google Play listing is in
-preparation, and there is no iOS version. A Play install and a GitHub install will be
-signed differently and cannot upgrade each other. The Play version will leave out the
-persistent capture notification and its Android Auto inbox.
+- **[Google Play](https://play.google.com/store/apps/details?id=com.ventouxlabs.carnet)** updates itself.
+- **[GitHub](https://github.com/ventouxlabs/carnet/releases/latest)** has the APK, about 110 MB. This version also has the
+  persistent capture notification and its Android Auto inbox.
+
+Then pick a folder under **Settings → Storage** so your notes land somewhere you can sync.
+
+Choose one and stay with it. The two are signed differently, so switching means
+uninstalling first, which clears Carnet's settings, saved keys and any notes kept only
+inside the app. Carnet is not on F-Droid or
+[IzzyOnDroid](docs/fdroid/izzyondroid-submission.md), and there is no iOS version.
 
 - [Sync with your computer](docs/sync-setup.md)
 - [Use a server with a self-signed certificate](docs/self-signed-certs.md)
@@ -56,7 +59,7 @@ persistent capture notification and its Android Auto inbox.
 | Audio | a recording | the file in `Audio/` and a note in `Ideas/`, transcribed when you ask |
 
 You can also share links, text, images and files from other apps, reply to the capture
-notification, or use the home screen widget. Inside the app you can search titles, tags and
+notification (GitHub version only), or use the home screen widget. Inside the app you can search titles, tags and
 full text, and ask your AI provider about the notes a search finds.
 
 The **Todos** screen collects Markdown checkboxes across the active vault. Search
