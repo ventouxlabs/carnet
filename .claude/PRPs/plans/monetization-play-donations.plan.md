@@ -32,11 +32,11 @@ Nothing here gates features; the FOSS distribution channels are unaffected.
       requirement, so nothing gates production publishing except the
       remaining checkboxes below.
 - [x] ~~Set up the payments/merchant profile~~ — not needed for a free app.
-- [ ] Accept Play App Signing. **Consequence:** Google holds the app signing
+- [x] Accept Play App Signing. **Consequence:** Google holds the app signing
       key, so the Play build's certificate differs from the pinned self-signed
       release fingerprint used on GitHub/Izzy. Users cannot cross-upgrade
       between channels — document this; it is expected, not a bug.
-- [ ] Complete the Data safety form and content rating questionnaire. "No data
+- [x] Complete the Data safety form and content rating questionnaire. "No data
       collected" would be wrong: Google counts anything sent off the phone, and
       notes go to the AI provider the user sets up.
 
@@ -65,7 +65,7 @@ Nothing here gates features; the FOSS distribution channels are unaffected.
       checks the merged manifest with `verify-play-prebuild.sh`.
       Build: `CARNET_CHANNEL=play npx expo prebuild --clean -p android`, then
       `scripts/build-release-apk.sh --aab`.
-- [ ] When the listing is live: say in the website guides that the capture
+- [x] When the listing is live (2026-12-24, v0.13.3): say in the website guides that the capture
       notification is only in the GitHub version, and update "Get Carnet".
 - [x] **Docs**: README "Get Carnet" section added — three channels, pricing,
       cross-upgrade caveat, PRIVACY.md link.
