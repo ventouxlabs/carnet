@@ -27,7 +27,7 @@
 // 4-button quick capture" surface that survives reboot.
 //
 // Three modifier stages:
-//   1. withAndroidManifest — add <service>, <receiver>, and 4 permissions.
+//   1. withAndroidManifest — add <service>, <receiver>, and 5 permissions.
 //      Idempotent — won't double-add on re-prebuild.
 //   2. withMainApplication — inject `add(CaptureNotificationPackage())`
 //      into the React getPackages() return list so the RN bridge module
@@ -975,6 +975,9 @@ module.exports = function withCaptureNotification(config) {
       'android.permission.FOREGROUND_SERVICE_SPECIAL_USE',
       'android.permission.POST_NOTIFICATIONS',
       'android.permission.RECEIVE_BOOT_COMPLETED',
+      // HeadlessJsTaskService takes a wake lock before running a reply; without
+      // this Android throws, the app crashes and the typed idea is lost.
+      'android.permission.WAKE_LOCK',
     ];
     if (!Array.isArray(manifest['uses-permission'])) {
       manifest['uses-permission'] = [];

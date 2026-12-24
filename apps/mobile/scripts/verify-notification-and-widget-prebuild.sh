@@ -153,6 +153,7 @@ check_manifest_contains "android.appwidget.action.APPWIDGET_UPDATE" "widget inte
 check_manifest_contains "FOREGROUND_SERVICE_SPECIAL_USE" "permission: FOREGROUND_SERVICE_SPECIAL_USE"
 check_manifest_contains "POST_NOTIFICATIONS" "permission: POST_NOTIFICATIONS"
 check_manifest_contains "RECEIVE_BOOT_COMPLETED" "permission: RECEIVE_BOOT_COMPLETED"
+check_manifest_contains "android.permission.WAKE_LOCK" "permission: WAKE_LOCK (notification reply)"
 
 echo "→ Inline replies — RemoteInput + explicit mutable PendingIntent (security invariant):"
 NOTIF_SVC="$ANDROID_DIR/app/src/main/java/$PKG_PATH/notification/CaptureForegroundService.kt"
