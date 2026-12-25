@@ -1,6 +1,6 @@
 {
   "name": "carnet",
-  "version": "0.13.6",
+  "version": "0.13.7",
   "private": true,
   "description": "Mobile-first knowledge capture for Obsidian, with LLM enrichment via OmniRoute and sync via Syncthing",
   "license": "AGPL-3.0-only",
