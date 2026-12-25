@@ -119,7 +119,8 @@ literal must be updated in the same PR — expect it in the diff, it isn't
 tampering.
 
 The same tag starts `.github/workflows/play-upload.yml`, which builds the Google Play
-variant and uploads it to **internal testing** only; production is promoted by hand. It is
+variant and sends it to **production**: all users get it once Google has reviewed it, so
+test the build before tagging. It is
 separate so a Google failure never blocks the GitHub Release, it checks the same pinned
 certificate literal, and its upload job is skipped until the two `PLAY_*` repository
 variables exist (`docs/play-upload-setup.md`). The tag must match `version` in `app.json`,

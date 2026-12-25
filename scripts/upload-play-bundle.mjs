@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Uploads a Google Play bundle to the INTERNAL testing track. The track is
-// fixed on purpose: production is promoted by hand in the Play Console.
+// Uploads a Google Play bundle to PRODUCTION, for all users. Google reviews it
+// first; there is no testing step in between.
 //
 // Usage: PLAY_ACCESS_TOKEN=… node scripts/upload-play-bundle.mjs <app-release.aab>
 //
@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const API = 'https://androidpublisher.googleapis.com';
-const TRACK = 'internal';
+const TRACK = 'production';
 const MAX_NOTES = 500; // Google Play's limit, in characters
 
 /** Reads what to publish from the repo, and fails before any network call. */
@@ -70,7 +70,7 @@ export async function uploadBundle({ bundle, release, token, fetchImpl = fetch }
       );
     }
     await call(
-      'Setting the internal testing release',
+      'Setting the production release',
       'PUT',
       `${app}/edits/${id}/tracks/${TRACK}`,
       JSON.stringify({
@@ -86,9 +86,9 @@ export async function uploadBundle({ bundle, release, token, fetchImpl = fetch }
       }),
     );
     // Google's default cancels a review in progress. Stop with an error instead,
-    // so this can never pull back a production release waiting for review.
+    // so this can never pull back an earlier release waiting for review.
     await call(
-      'Publishing to internal testing',
+      'Sending the release to Google',
       'POST',
       `${app}/edits/${id}:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW`,
     );
@@ -110,7 +110,7 @@ async function main() {
   const release = await readRelease(root);
   await uploadBundle({ bundle: await readFile(bundlePath), release, token });
   console.log(
-    `Published ${release.versionName} (${release.versionCode}) to internal testing on Google Play.`,
+    `Sent ${release.versionName} (${release.versionCode}) to Google Play for production.`,
   );
 }
 
