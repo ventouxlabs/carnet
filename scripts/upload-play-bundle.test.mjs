@@ -28,7 +28,7 @@ function fakeGoogle({ versionCode = 17, failOn } = {}) {
 const run = (google) =>
   uploadBundle({ bundle: Buffer.from('aab'), release, token: 't0ken', fetchImpl: google.fetchImpl });
 
-test('uploads, targets internal testing only, then commits', async () => {
+test('uploads, targets production, then commits', async () => {
   const google = fakeGoogle();
   await run(google);
   assert.deepEqual(
@@ -36,13 +36,13 @@ test('uploads, targets internal testing only, then commits', async () => {
     [
       'POST /androidpublisher/v3/applications/com.example.app/edits',
       'POST /upload/androidpublisher/v3/applications/com.example.app/edits/e1/bundles?uploadType=media',
-      'PUT /androidpublisher/v3/applications/com.example.app/edits/e1/tracks/internal',
+      'PUT /androidpublisher/v3/applications/com.example.app/edits/e1/tracks/production',
       'POST /androidpublisher/v3/applications/com.example.app/edits/e1:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW',
     ],
   );
   assert.ok(google.calls.every((c) => c.headers.Authorization === 'Bearer t0ken'));
   assert.deepEqual(JSON.parse(google.calls[2].body), {
-    track: 'internal',
+    track: 'production',
     releases: [
       {
         name: '1.2.3',

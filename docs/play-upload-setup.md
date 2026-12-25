@@ -1,8 +1,8 @@
 # Automatic uploads to Google Play: one-time setup
 
 `.github/workflows/play-upload.yml` builds the Google Play bundle for every release tag
-and uploads it to **Internal testing**. You promote it to production by hand in the Play
-Console. Until this setup is done the bundle is still built and kept as a workflow
+and sends it to **production**. It reaches all users once Google has reviewed it, with no
+testing step in between. Until this setup is done the bundle is still built and kept as a workflow
 artifact, but nothing is sent to Google.
 
 GitHub signs in to Google without a stored key. Google accepts the sign-in only from this
@@ -23,7 +23,14 @@ gcloud services enable androidpublisher.googleapis.com iam.googleapis.com \
 gcloud iam service-accounts create play-upload --display-name="Carnet Play upload"
 SA="play-upload@$PROJECT_ID.iam.gserviceaccount.com"
 
-gcloud iam workload-identity-pools create github --location=global
+# A new project can refuse this for the first few minutes, so give yourself the role and retry.
+gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+  --member="user:$(gcloud config get-value account 2>/dev/null)" \
+  --role=roles/iam.workloadIdentityPoolAdmin --condition=None --format=none
+for i in $(seq 1 15); do
+  gcloud iam workload-identity-pools create github --location=global && break
+  sleep 20
+done
 gcloud iam workload-identity-pools providers create-oidc carnet \
   --location=global --workload-identity-pool=github \
   --issuer-uri="https://token.actions.githubusercontent.com" \
@@ -44,10 +51,11 @@ in the Google Cloud project itself.
 
 ## 2. Play Console
 
-1. Open **Users and permissions** and choose **Invite new users**.
+1. Open **Users and permissions** (<https://play.google.com/console/developers/users-and-permissions>;
+   it is in the account's menu, not the app's) and choose **Invite new users**.
 2. Enter the `play-upload@…` address.
-3. Under **App permissions**, add **Carnet** only. Allow **View app information** and
-   **Release apps to testing tracks**. Leave **Release to production** off.
+3. Under **App permissions**, add **Carnet** only. Allow **View app information**,
+   **Release apps to testing tracks** and **Release to production**.
 4. Send the invitation. A service account does not have to accept it.
 
 ## 3. GitHub
@@ -64,8 +72,9 @@ gh variable set PLAY_WORKLOAD_IDENTITY_PROVIDER --repo ventouxlabs/carnet --body
 1. Raise `version` and `versionCode` in `apps/mobile/app.json`, and add
    `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (500 characters at most).
    It becomes the release notes, so do not describe GitHub-only features in it.
-2. Push the tag. The release appears under **Internal testing**.
-3. Try it, then choose **Promote release > Production** in the Play Console.
+2. Test the build on a phone. Nothing after this step waits for you.
+3. Push the tag. Google reviews the release, then all users get it. To approve each release
+   yourself after the review, turn on **Managed publishing** under **Publishing overview**.
 
 Send or discard any other saved changes in the Play Console before pushing a tag. Google's
 documentation does not say whether an upload also submits those.

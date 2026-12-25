@@ -1,7 +1,7 @@
 name: Google Play
 
-# Builds the Google Play bundle for a release tag and uploads it to INTERNAL
-# testing. Production is promoted by hand in the Play Console.
+# Builds the Google Play bundle for a release tag and sends it to PRODUCTION.
+# It reaches all users once Google has reviewed it, so test before tagging.
 #
 # Separate from release.yml so a Google problem never blocks the GitHub Release.
 # Run by hand (Actions → Google Play → Run workflow) it builds and checks the
@@ -130,7 +130,7 @@ jobs:
           access_token_lifetime: 900s
           create_credentials_file: false
 
-      - name: Upload to internal testing
+      - name: Upload to production
         env:
           PLAY_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
         run: node scripts/upload-play-bundle.mjs "$RUNNER_TEMP/play/app-release.aab"
