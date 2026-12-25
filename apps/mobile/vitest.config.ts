@@ -10,6 +10,10 @@ export default defineConfig({
   esbuild: { jsx: "automatic" },
   test: {
     environment: "node",
+    setupFiles: ["test/setup.ts"],
+    // Above the 5 s limit on each wait (test/setup.ts), so a wait that fails
+    // reports what it was looking for instead of "Test timed out".
+    testTimeout: 20_000,
     // .test.tsx = screen/component smoke tests; they opt into jsdom per-file
     // via `// @vitest-environment jsdom` (see markdownPasteSafety.test.ts for
     // the precedent).
