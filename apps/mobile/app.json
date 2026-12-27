@@ -3,7 +3,7 @@
     "name": "Carnet",
     "slug": "carnet",
     "scheme": "carnet",
-    "version": "0.13.7",
+    "version": "0.14.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
@@ -20,7 +20,7 @@
     "android": {
       "softwareKeyboardLayoutMode": "adjustResize",
       "package": "com.ventouxlabs.carnet",
-      "versionCode": 20,
+      "versionCode": 21,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#2C6155"

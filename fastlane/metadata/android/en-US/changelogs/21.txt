@@ -1,0 +1,3 @@
+- AI is now optional. There is one switch in Settings, off on new installs. If you already set up a provider, it stays on.
+- With AI off, notes are saved just as you write them and nothing is sent to an AI provider.
+- Anthropic (Claude) and Google Gemini are now built-in provider choices.
