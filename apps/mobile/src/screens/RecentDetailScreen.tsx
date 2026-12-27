@@ -13,6 +13,7 @@
  * and reattached byte-exact on save — see lib/useNoteEditSession.ts.
  */
 
+import { useAiEnabled } from "../lib/useAiEnabled";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Linking, ScrollView, StyleSheet, View } from "react-native";
 import {
@@ -658,6 +659,8 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
     [navigation, vaultContext],
   );
 
+  const aiOn = useAiEnabled();
+
   const markdownRules = useMemo(
     () => ({
       image: makeImageRule(imageUrisByRel(attachments), [
@@ -915,13 +918,15 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
           theme={theme}
           visible={actionsOpen}
           onDismiss={() => setActionsOpen(false)}
-          canReEnrich={canReEnrich}
+          canReEnrich={aiOn && canReEnrich}
           canFinishEnrichment={
+            aiOn &&
             !missing &&
             (isPendingEnrich(body) || (entry.mode === "journal" && hasPendingEntries(body)))
           }
           onFinishEnrichment={fromSheet(() => runReEnrich(handleFinishEnrichment))}
           canReEnrichGeneral={
+            aiOn &&
             !missing &&
             isReEnrichableMode(entry.mode) &&
             // Was a folder test (`!== "Notes"`); Notes/ now holds captured notes too.
@@ -929,7 +934,7 @@ export default function RecentDetailScreen({ route, navigation }: Props) {
           }
           onGeneralReEnrich={fromSheet(() => runReEnrich(handleGeneralReEnrich))}
           canTranscribe={canTranscribe}
-          canEnhance={canEnhance}
+          canEnhance={aiOn && canEnhance}
           karakeepConfigured={karakeepConfigured}
           actionsBusy={actionsBusy}
           missing={missing}

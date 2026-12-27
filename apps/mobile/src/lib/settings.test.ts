@@ -215,7 +215,7 @@ describe("LLM provider list migration", () => {
     const s = await getSettings();
     expect(s.activeProviderId).toBe("omniroute");
     expect(s.llmProviders.map((p) => p.id).sort()).toEqual(
-      ["relais", "omniroute", "openai", "groq", "openrouter"].sort(),
+      ["relais", "omniroute", "openai", "groq", "openrouter", "anthropic", "gemini"].sort(),
     );
   });
 
@@ -796,7 +796,7 @@ describe("llmProviders shape validation on read", () => {
       }),
     );
     const s = await getSettings();
-    expect(s.llmProviders.length).toBe(5);
+    expect(s.llmProviders.length).toBe(7);
   });
 });
 
@@ -916,5 +916,39 @@ describe("rich editor opt-in", () => {
       JSON.stringify({ llmProviders: [], richEditorEnabled: true }),
     );
     expect((await getSettings()).richEditorOptIn).toBe(false);
+  });
+});
+
+describe("AI features switch", () => {
+  const stored = (extra: Record<string, unknown>) =>
+    _async.set(SETTINGS_KEY_V3, JSON.stringify({ activeProviderId: "omniroute", ...extra }));
+
+  it("is off for a new install", async () => {
+    expect((await getSettings()).aiEnabled).toBe(false);
+  });
+
+  it("is on for an install that already had a provider set up", async () => {
+    stored({ omniRouteUrl: "https://omni.example" });
+    expect((await getSettings()).aiEnabled).toBe(true);
+  });
+
+  it("keeps an explicit choice over what the providers suggest", async () => {
+    stored({ omniRouteUrl: "https://omni.example", aiEnabled: false });
+    expect((await getSettings()).aiEnabled).toBe(false);
+  });
+
+  it("round-trips through a save", async () => {
+    await savePersistedOnly({ ...(await getSettings()), aiEnabled: true });
+    expect((await getSettings()).aiEnabled).toBe(true);
+  });
+
+  it("adds new presets to a stored list without touching the entries in it", async () => {
+    const old = buildDefaultProviders()
+      .filter((p) => p.id !== "gemini" && p.id !== "anthropic")
+      .map((p) => (p.id === "openai" ? { ...p, model: "mine" } : p));
+    stored({ llmProviders: old });
+    const s = await getSettings();
+    expect(s.llmProviders.map((p) => p.id)).toEqual([...old.map((p) => p.id), "anthropic", "gemini"]);
+    expect(s.llmProviders.find((p) => p.id === "openai")?.model).toBe("mine");
   });
 });

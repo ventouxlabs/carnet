@@ -15,6 +15,7 @@ vi.mock("./CardScannerModal", () => ({
   },
 }));
 // Reaches the LLM client and Expo native modules; only its hint is used here.
+vi.mock("../lib/useAiEnabled", () => ({ useAiEnabled: () => true }));
 vi.mock("../lib/cardScanOutcome", () => ({ cardScanHint: () => null }));
 
 import { ModeInput } from "./CaptureModeInput";

@@ -13,6 +13,9 @@
  * future change benefits both entry points.
  */
 
+import { isAiOn } from "../lib/aiAccess";
+import { imageStub } from "../lib/plainCapture";
+import { useAiEnabled } from "../lib/useAiEnabled";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Image, ScrollView, StyleSheet, View } from "react-native";
 import {
@@ -64,6 +67,7 @@ function localId(): string {
 }
 
 export default function PhotoCaptureScreen({ navigation }: Props) {
+  const aiOn = useAiEnabled();
   const theme = useCarnetTheme();
   const cameraRef = useRef<CameraView>(null);
   /** Guards against fast double-taps on Save. `setPhase("submitting")`
@@ -180,12 +184,24 @@ export default function PhotoCaptureScreen({ navigation }: Props) {
     const slugFallback = timestampSlug();
     const ctx = combinedContext;
     let vaultContext: VaultContext | undefined;
+    let on = true;
     try {
-      vaultContext = captureVaultContext(await getSettings());
+      const settings = await getSettings();
+      on = isAiOn(settings);
+      vaultContext = captureVaultContext(settings);
       setEnrichmentVaultContext(vaultContext);
     } catch {
       // Enrichment stays available when settings are transiently unreadable;
       // dispatcher falls back to its ordinary active-cache lookup.
+    }
+    const stub = (unavailable: boolean): string =>
+      imageStub({ kind: "photo", slug: slugFallback, context: ctx, unavailable });
+    // Nothing to review without a description, so save at once.
+    if (!on) {
+      const md = stub(false);
+      setEnrichedMd(md);
+      await save(md);
+      return;
     }
     try {
       const result = await enrichSharedImage(
@@ -196,15 +212,13 @@ export default function PhotoCaptureScreen({ navigation }: Props) {
     } catch (e: unknown) {
       const reason = e instanceof Error ? e.message : String(e);
       setDegradedReason(reason);
-      setEnrichedMd(
-        `---\ncreated: ${new Date().toISOString()}\nkind: photo\ntags: [photo]\n---\n# Photo ${slugFallback}\n\n## What's in this\n(Vision enrichment unavailable — see image.)\n\n## Context\n${ctx || "(none provided)"}`,
-      );
+      setEnrichedMd(stub(true));
     }
     setPhase("preview");
   };
 
-  const save = async (): Promise<void> => {
-    if (!base64 || !enrichedMd) return;
+  const save = async (markdown: string = enrichedMd): Promise<void> => {
+    if (!base64 || !markdown) return;
     if (savingRef.current) return;
     savingRef.current = true;
     setError(null);
@@ -213,7 +227,7 @@ export default function PhotoCaptureScreen({ navigation }: Props) {
       const vault = await captureVaultSnapshot();
       const root = vault?.root;
       const slugFallback = timestampSlug();
-      const title = deriveTitle(enrichedMd) || `Photo ${slugFallback}`;
+      const title = deriveTitle(markdown) || `Photo ${slugFallback}`;
       const desiredSlug = slugify(title) || `photo-${slugFallback}`;
 
       const { finalName } = await writeBinary(
@@ -226,7 +240,7 @@ export default function PhotoCaptureScreen({ navigation }: Props) {
 
       // Share the collision-bumped stem so .jpg and .md stay paired.
       const sharedStem = finalName.replace(/\.[^.]+$/, "");
-      const withImage = injectImageEmbed(enrichedMd, `../Photos/${finalName}`);
+      const withImage = injectImageEmbed(markdown, `../Photos/${finalName}`);
       const { filepath } = await writeIdea(sharedStem, withImage, root);
 
       // Recents history is best-effort. If AsyncStorage fails after the
@@ -318,7 +332,7 @@ export default function PhotoCaptureScreen({ navigation }: Props) {
       <View style={styles.loading}>
         <ActivityIndicator size="large" />
         <Text variant="bodyMedium" style={styles.dim}>
-          {providerLabel} is structuring the photo…
+          {aiOn ? `${providerLabel} is structuring the photo…` : "Saving…"}
         </Text>
       </View>
     );
@@ -390,7 +404,7 @@ export default function PhotoCaptureScreen({ navigation }: Props) {
             <Button mode="text" onPress={reEnrich}>
               Re-enrich
             </Button>
-            <Button mode="contained" onPress={save}>
+            <Button mode="contained" onPress={() => void save()}>
               Save
             </Button>
           </Card.Actions>
@@ -412,7 +426,7 @@ export default function PhotoCaptureScreen({ navigation }: Props) {
     return (
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Card style={styles.card}>
-          <Card.Title title="Captured" subtitle="Add context, then send" />
+          <Card.Title title="Captured" subtitle={aiOn ? "Add context, then send" : "Add context, then save"} />
           <Card.Content>
             <Image source={{ uri: thumbUri }} style={styles.previewImage} />
           </Card.Content>
@@ -467,7 +481,7 @@ export default function PhotoCaptureScreen({ navigation }: Props) {
             Retake
           </Button>
           <Button mode="contained" onPress={send}>
-            Send
+            {aiOn ? "Send" : "Save"}
           </Button>
         </View>
         {error ? (

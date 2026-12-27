@@ -5,6 +5,7 @@ vi.mock("./writer", () => ({
   updateNote: vi.fn(async () => undefined),
   getModificationTime: vi.fn(async () => 42),
 }));
+vi.mock("./aiEnabled", () => ({ isAiEnabled: vi.fn(async () => true) }));
 vi.mock("./personInPlace", () => ({
   enrichPersonInPlace: vi.fn(async () => ({ kind: "updated", markdown: "# P\n" })),
   RAW_NOTE_MARKER_FIELDS: ["rev", "status"],
@@ -27,6 +28,7 @@ import {
   writeRawPerson,
 } from "./personSaveFirst";
 import { enrichPersonInPlace } from "./personInPlace";
+import { isAiEnabled } from "./aiEnabled";
 import { getModificationTime, updateNote, writePerson } from "./writer";
 
 const NOW = new Date("2026-12-03T06:40:00.000Z");
@@ -63,6 +65,16 @@ describe("buildRawPersonMarkdown", () => {
   });
   it("gives a different rev token on every call by default's contract (explicit here)", () => {
     expect(buildRawPersonMarkdown(PERSON, NOW, "a")).not.toBe(buildRawPersonMarkdown(PERSON, NOW, "b"));
+  });
+});
+
+describe("writeRawPerson with AI off", () => {
+  it("writes a finished note with no pending status", async () => {
+    vi.mocked(isAiEnabled).mockResolvedValueOnce(false);
+    const { markdown } = await writeRawPerson(PERSON, NOW);
+    expect(markdown).not.toContain("status:");
+    expect(markdown).not.toContain("rev:");
+    expect(markdown).toContain("met at the conference");
   });
 });
 

@@ -9,6 +9,7 @@
  * Tapping a result resolves the note into a CaptureEntry and opens
  * RecentDetail.
  */
+import { useAiEnabled } from "../lib/useAiEnabled";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import { Button, Portal, Searchbar, Snackbar, Text } from "react-native-paper";
@@ -63,6 +64,7 @@ const MAX_TAG_PILLS = 6;
 const MAX_RENDERED_MATCHES = 50;
 
 export default function SearchScreen({ route, navigation }: Props) {
+  const aiOn = useAiEnabled();
   const theme = useCarnetTheme();
   const [index, setIndex] = useState<NoteIndex | null>(null);
   const vaultContextRef = useRef<VaultContext | null>(null);
@@ -650,7 +652,7 @@ export default function SearchScreen({ route, navigation }: Props) {
         />
       )}
 
-      {showAskButton && (
+      {aiOn && showAskButton && (
         <View
           style={[
             styles.askBar,

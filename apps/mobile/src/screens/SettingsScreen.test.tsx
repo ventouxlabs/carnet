@@ -265,13 +265,13 @@ describe("SettingsScreen", () => {
 
     await waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
 
-    // Switches render in JSX order: AI-behavior's four switches
+    // Switches render in JSX order: the AI features switch, then AI-behavior's four switches
     // (autoTranscribeOnSave, previewBeforeSave, useExistingTagsForAutoTag,
     // richEditorOptIn), then Capture surfaces' persistent-notification switch —
-    // index 4 is the one under test.
+    // index 5 is the one under test.
     const switches = screen.getAllByRole("switch") as HTMLInputElement[];
-    expect(switches).toHaveLength(5);
-    expect(switches[4].checked).toBe(false);
+    expect(switches).toHaveLength(6);
+    expect(switches[5].checked).toBe(false);
   });
 
   it("keeps the JS-side hint (does NOT adopt reconciled OFF) when the force-stop itself rejects", async () => {
@@ -296,7 +296,7 @@ describe("SettingsScreen", () => {
     await waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
 
     const switches = screen.getAllByRole("switch") as HTMLInputElement[];
-    expect(switches[3].checked).toBe(true);
+    expect(switches[4].checked).toBe(true);
   });
 
   describe("vault profiles", () => {
@@ -664,7 +664,7 @@ describe("SettingsScreen", () => {
 
       expect(await screen.findByText("Reuse existing vault tags")).toBeTruthy();
       const switches = screen.getAllByRole("switch") as HTMLInputElement[];
-      expect(switches[2].checked).toBe(true);
+      expect(switches[3].checked).toBe(true);
     });
 
     it("reflects an opted-out persisted value", async () => {
@@ -676,7 +676,7 @@ describe("SettingsScreen", () => {
 
       await screen.findByText("Reuse existing vault tags");
       const switches = screen.getAllByRole("switch") as HTMLInputElement[];
-      expect(switches[2].checked).toBe(false);
+      expect(switches[3].checked).toBe(false);
     });
 
     it("persists an opt-out when toggled off and saved", async () => {
@@ -686,7 +686,7 @@ describe("SettingsScreen", () => {
 
       await screen.findByText("Reuse existing vault tags");
       const switches = screen.getAllByRole("switch") as HTMLInputElement[];
-      fireEvent.click(switches[2]);
+      fireEvent.click(switches[3]);
       fireEvent.click(screen.getByText("Save"));
 
       await waitFor(() =>
@@ -1295,5 +1295,28 @@ describe("SettingsScreen — pre-vault migration trigger", () => {
     // gives the migration branch, if wrongly taken, time to have fired.
     await screen.findByText("Settings saved");
     expect(migratePreVaultNotes).not.toHaveBeenCalled();
+  });
+});
+
+describe("SettingsScreen — AI features switch", () => {
+  it("hides provider and prompt settings while off", async () => {
+    getSettings.mockResolvedValue(baseSettings({ aiEnabled: false }));
+    renderScreen();
+    expect(await screen.findByText("Off — captures are saved just as you write them")).toBeTruthy();
+    expect(screen.queryByText("Preview ideas before saving")).toBeNull();
+    expect(screen.queryByText("Reuse existing vault tags")).toBeNull();
+    expect(screen.getByText("Auto-transcribe audio on save")).toBeTruthy();
+  });
+
+  it("writes the switch at once, keeping the providers", async () => {
+    getSettings.mockResolvedValue(baseSettings({ aiEnabled: false }));
+    renderScreen();
+    await screen.findByText("Off — captures are saved just as you write them");
+    fireEvent.click((screen.getAllByRole("switch") as HTMLInputElement[])[0]);
+    await waitFor(() =>
+      expect(savePersistedOnly).toHaveBeenCalledWith(
+        expect.objectContaining({ aiEnabled: true, activeProviderId: "omniroute" }),
+      ),
+    );
   });
 });

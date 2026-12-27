@@ -16,6 +16,7 @@
  * text — usually the name — rather than a generic "Unknown Person".
  */
 
+import { isAiEnabled } from "./aiEnabled";
 import { newRevToken, PENDING_ENRICH_STATUS, RAW_REV_FIELD } from "./ideaSaveFirst";
 import { upsertFrontmatterField } from "./frontmatter";
 import { mergeUserTags } from "./tags";
@@ -55,10 +56,10 @@ export function buildRawPersonMarkdown(
   input: RawPersonInput,
   now: Date = new Date(),
   rev: string = newRevToken(),
+  pending: boolean = true,
 ): string {
-  let md =
-    `---\ncreated: ${now.toISOString()}\nstatus: ${PENDING_ENRICH_STATUS}\n` +
-    `${RAW_REV_FIELD}: ${rev}\n---\n${rawPersonBody(input)}\n`;
+  const pendingLines = pending ? `status: ${PENDING_ENRICH_STATUS}\n${RAW_REV_FIELD}: ${rev}\n` : "";
+  let md = `---\ncreated: ${now.toISOString()}\n${pendingLines}---\n${rawPersonBody(input)}\n`;
   md = mergeUserTags(md, input.tags);
   if (input.location) md = upsertFrontmatterField(md, "location", input.location);
   return md;
@@ -93,7 +94,7 @@ export async function writeRawPerson(
   now?: Date,
   root?: Root,
 ): Promise<WriteRawPersonResult> {
-  const markdown = buildRawPersonMarkdown(input, now);
+  const markdown = buildRawPersonMarkdown(input, now, undefined, await isAiEnabled());
   const stem = rawPersonStemSource(input);
   const { filepath } = root
     ? await writePerson(stem, "", markdown, root)
@@ -108,7 +109,7 @@ export async function rewriteRawPerson(
   input: RawPersonInput & { filepath: string },
   now?: Date,
 ): Promise<WriteRawPersonResult> {
-  const markdown = buildRawPersonMarkdown(input, now);
+  const markdown = buildRawPersonMarkdown(input, now, undefined, await isAiEnabled());
   await updateNote(input.filepath, markdown);
   return { filepath: input.filepath, mtime: await getModificationTime(input.filepath), markdown };
 }

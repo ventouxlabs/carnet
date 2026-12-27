@@ -2,6 +2,8 @@ import "react-native-gesture-handler";
 // FIRST app-code import on purpose: stamps BOOT_TIMESTAMP_MS as close to
 // JS-bundle evaluation start as app code can get (cold-start budget,
 // lib/startupTiming.ts). Home reports against it on first mount.
+import { isAiEnabled } from "./src/lib/aiEnabled";
+import { publishAiEnabled } from "./src/lib/aiEnabledSignal";
 import "./src/lib/startupTiming";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, useColorScheme, View } from "react-native";
@@ -201,6 +203,12 @@ export default function App() {
   // drain itself is single-flight, empty-queue-cheap, and never throws
   // (lib/pendingSync.ts + lib/pendingSyncRunner.ts) — this only decides WHEN.
   const lastPendingDrainRef = useRef(0);
+  // Read the AI switch before any screen needs it, so AI-only buttons don't
+  // show for a moment when it is off.
+  useEffect(() => {
+    void isAiEnabled().then(publishAiEnabled);
+  }, []);
+
   useEffect(() => {
     const PENDING_DRAIN_THROTTLE_MS = 30_000;
     const kickPendingDrain = () => {

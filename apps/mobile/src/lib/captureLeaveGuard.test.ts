@@ -26,3 +26,9 @@ describe("saveDisabledHint", () => {
     expect(saveDisabledHint("person")).toMatch(/Scan a card/);
   });
 });
+
+describe("saveDisabledHint with AI off", () => {
+  it("does not mention card scanning", () => {
+    expect(saveDisabledHint("person", false)).not.toMatch(/scan/i);
+  });
+});

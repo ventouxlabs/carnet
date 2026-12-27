@@ -14,6 +14,8 @@ vi.mock("../lib/fabHint", () => ({
   dismissFabHint: vi.fn(async () => {}),
 }));
 
+vi.mock("../lib/useAiEnabled", () => ({ useAiEnabled: () => true }));
+
 import { CaptureFab } from "./CaptureFab";
 import { dismissFabHint, shouldShowFabHint } from "../lib/fabHint";
 

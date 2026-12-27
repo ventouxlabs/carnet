@@ -11,6 +11,7 @@ import {
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../../App";
+import { useAiShown } from "../lib/useAiShown";
 import {
   getRecentCaptures,
   removeManyFromHistory,
@@ -73,6 +74,7 @@ export default function HomeScreen({ navigation }: Props) {
   });
   const recentVaultContextRef = useRef(recentVaultContext);
   const [noteMeta, setNoteMeta] = useState<Map<string, NoteMeta>>(new Map());
+  const aiShown = useAiShown();
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [syncDialogVisible, setSyncDialogVisible] = useState(false);
   const [syncRows, setSyncRows] = useState<QueueRow[]>([]);
@@ -617,7 +619,7 @@ export default function HomeScreen({ navigation }: Props) {
             {dismissableIds.length > 0 ? (
               <Button onPress={() => void dismissFailed()}>Dismiss</Button>
             ) : null}
-            {syncStatus && syncStatus.pending > 0 ? (
+            {aiShown && syncStatus && syncStatus.pending > 0 ? (
               <Button onPress={() => void retryQueue()} loading={retrying}>
                 Retry now
               </Button>

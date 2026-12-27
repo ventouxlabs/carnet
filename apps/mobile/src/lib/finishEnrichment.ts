@@ -216,11 +216,13 @@ export async function finishPendingEnrichment(input: {
           "This note changed while enrichment was running, so your version was kept. Try again.",
       };
     }
-    return { kind: "failed", reason: outcome.reason };
+    return { kind: "failed", reason: outcome.kind === "off" ? AI_OFF_REASON : outcome.reason };
   } catch (e: unknown) {
     return { kind: "failed", reason: e instanceof Error ? e.message : String(e) };
   }
 }
+
+const AI_OFF_REASON = "AI features are turned off in Settings.";
 
 /** Both in-place outcome unions are structurally identical, so one mapper
  * flattens either into the screen-facing FinishEnrichmentOutcome. */
@@ -235,7 +237,7 @@ function mapInPlaceOutcome(
         "This note changed while enrichment was running, so your version was kept. Try again.",
     };
   }
-  return { kind: "failed", reason: outcome.reason };
+  return { kind: "failed", reason: outcome.kind === "off" ? AI_OFF_REASON : outcome.reason };
 }
 
 /**

@@ -1086,3 +1086,31 @@ describe("dispatcher enrichNote keeps the user's lines", () => {
     );
   });
 });
+
+describe("AI features switched off", () => {
+  it("makes no request from any model entry point", async () => {
+    fetchMock.mockClear();
+    vi.mocked(getSettings).mockResolvedValue({ ...BASE_SETTINGS, aiEnabled: false });
+    const image = { base64: "aGk=", mimeType: "image/jpeg" };
+    const calls = [
+      () => enrichIdea("x"),
+      () => enrichNote("x"),
+      () => enrichJournal({ transcript: "x", notes: "" }),
+      () => enrichPerson({ ocrResult: "x", context: "" }),
+      () => enrichSharedImage({ ...image, context: "" }),
+      () => enrichSharedLink({ url: "https://example.com", text: "", context: "" }),
+      () => promoteIdea("# x", "sprouting" as Parameters<typeof promoteIdea>[1]),
+      () => enhanceProse("x"),
+      () => askVault("x", []),
+    ];
+    for (const call of calls) {
+      const error = await call().then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(isNotConfiguredError(error)).toBe(true);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.mocked(getSettings).mockResolvedValue(BASE_SETTINGS);
+  });
+});

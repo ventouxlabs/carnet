@@ -1,8 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { hasUsableProvider } from "./aiAccess";
+import { publishAiEnabled } from "./aiEnabledSignal";
 import * as SecureStore from "expo-secure-store";
 import { sanitizeCustomPrefixes } from "./inlineQueryPrefixes";
 import {
   buildDefaultProviders,
+  withMissingPresets,
   isValidProviderList,
   type LlmProvider,
 } from "./llmProviders";
@@ -88,6 +91,10 @@ export interface PromptOverrides {
 }
 
 export interface Settings {
+  /** The "AI features" switch. Off: no model request is made and AI-only UI is
+   * hidden. Absent in storage means on only when a provider was already set up
+   * (aiAccess.ts). Optional in the type; only `false` is off. */
+  aiEnabled?: boolean;
   /** Every configured LLM endpoint — shipped presets (possibly edited) plus
    * any user-created custom entries. Never empty: migration and
    * DEFAULT_PERSISTED both seed it with {@link buildDefaultProviders}. */
@@ -199,6 +206,7 @@ export interface Settings {
 }
 
 interface PersistedSettings {
+  aiEnabled?: boolean;
   llmProviders: LlmProvider[];
   activeProviderId: string;
   nextCustomSeq: number;
@@ -238,6 +246,7 @@ interface LegacyLlmPersistedSettings {
 }
 
 const DEFAULT_PERSISTED: PersistedSettings = {
+  aiEnabled: false,
   llmProviders: buildDefaultProviders(),
   activeProviderId: "omniroute",
   nextCustomSeq: 1,
@@ -371,6 +380,7 @@ function parseModernBlob(raw: string): PersistedSettings | null {
             activeProviderId:
               parsed.activeProviderId ?? DEFAULT_PERSISTED.activeProviderId,
           };
+    const llmProviders = withMissingPresets(llmFields.llmProviders);
     const vaultState = normaliseVaultProfileState({
       profiles: parsed.vaultProfiles,
       activeProfileId: parsed.activeVaultProfileId,
@@ -382,6 +392,11 @@ function parseModernBlob(raw: string): PersistedSettings | null {
       ...DEFAULT_PERSISTED,
       ...parsed,
       ...llmFields,
+      llmProviders,
+      aiEnabled:
+        typeof parsed.aiEnabled === "boolean"
+          ? parsed.aiEnabled
+          : hasUsableProvider(llmProviders),
       vaultProfiles: vaultState.profiles,
       activeVaultProfileId: vaultState.activeProfileId,
       // The legacy field follows the active registration rather than being a
@@ -451,6 +466,7 @@ async function readPersisted(): Promise<PersistedSettings> {
     try {
       const legacy = JSON.parse(rawV1) as LegacyPersistedSettings;
       return {
+        aiEnabled: false,
         llmProviders: buildDefaultProviders(),
         activeProviderId: DEFAULT_PERSISTED.activeProviderId,
         nextCustomSeq: DEFAULT_PERSISTED.nextCustomSeq,
@@ -499,6 +515,7 @@ async function writePersisted(settings: PersistedSettings): Promise<void> {
   });
   const activeVault = activeVaultProfile(vaultState);
   const sanitised: PersistedSettings = {
+    aiEnabled: settings.aiEnabled,
     llmProviders: settings.llmProviders,
     activeProviderId: settings.activeProviderId,
     nextCustomSeq: settings.nextCustomSeq,
@@ -549,6 +566,7 @@ export async function getSettings(): Promise<Settings> {
     (await SecureStore.getItemAsync(LOCAL_LLM_API_KEY)) ?? "";
 
   return {
+    aiEnabled: persisted.aiEnabled,
     llmProviders: persisted.llmProviders,
     activeProviderId: persisted.activeProviderId,
     nextCustomSeq: persisted.nextCustomSeq,
@@ -613,6 +631,7 @@ export function withVaultProfileState(
  */
 export async function savePersistedOnly(settings: Settings): Promise<void> {
   await writePersisted({
+    aiEnabled: settings.aiEnabled,
     llmProviders: settings.llmProviders,
     activeProviderId: settings.activeProviderId,
     nextCustomSeq: settings.nextCustomSeq,
@@ -632,6 +651,7 @@ export async function savePersistedOnly(settings: Settings): Promise<void> {
     promptOverrides: settings.promptOverrides,
     karakeepUrl: settings.karakeepUrl,
   });
+  if (settings.aiEnabled !== undefined) publishAiEnabled(settings.aiEnabled);
 }
 
 /**

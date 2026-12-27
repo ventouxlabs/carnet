@@ -95,6 +95,8 @@ export type QuickIdeaResult =
   | { kind: "empty" }
   | { kind: "write-failed"; reason: string }
   | { kind: "enriched" }
+  /** AI is off: written, with nothing left to do. */
+  | { kind: "saved" }
   | { kind: "conflict" }
   | { kind: "queued" }
   | { kind: "degraded"; reason: string };
@@ -279,6 +281,7 @@ async function finishQuickIdea(
   vaultContext?: VaultContext,
 ): Promise<QuickIdeaResult> {
   if (outcome.kind === "updated") return { kind: "enriched" };
+  if (outcome.kind === "off") return { kind: "saved" };
   if (outcome.kind === "conflict") return { kind: "conflict" };
   // outcome.kind === "failed"
   if (outcome.transient) {

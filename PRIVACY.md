@@ -1,7 +1,7 @@
 # Carnet Privacy Policy
 
 **App:** Carnet (`com.ventouxlabs.carnet`) · **Publisher:** Ventoux Labs ·
-**Last updated:** 2026-12-23
+**Last updated:** 2026-12-27
 
 Carnet is a local-first note-capture app. There is no Carnet server and no
 account: your notes are plain Markdown files written to a folder on your
@@ -25,17 +25,23 @@ device and never transmitted anywhere by the app.
 
 ## Network access
 
-Carnet has no server and never contacts Ventoux Labs. It makes these requests:
+Carnet has no server and never contacts Ventoux Labs.
 
-- **Your AI provider.** It receives the text you capture and, for photos and business
+AI features are optional and controlled by one switch in Settings. It is off on a new
+install (an existing install with a provider already set up stays on). While it is off,
+Carnet sends nothing to any AI provider and does not fetch pages you share.
+
+Carnet makes these requests:
+
+- **Your AI provider** (only with AI features on). It receives the text you capture and, for photos and business
   cards, the image. If you ask a question about your notes, it receives the text of the
   notes used to answer. To suit your vault, a request can include tags you already use.
   Carnet also checks whether the provider is reachable and can list its models. OpenAI,
-  Groq and OpenRouter addresses are built in as choices, but nothing is sent to them
-  unless you select and set one up. The provider's own privacy policy then applies.
+  Groq, OpenRouter, Anthropic and Google Gemini addresses are built in as choices, but
+  nothing is sent to them unless you select and set one up. The provider's own privacy policy then applies.
 - **Your Karakeep server** (optional). It receives a note and its attachments only when
   you tap "Send to Karakeep".
-- **Pages you share.** When you share a web link to Carnet, the app fetches that page to
+- **Pages you share** (only with AI features on). When you share a web link to Carnet, the app fetches that page to
   read its title and description. The site sees a normal request from your device.
 - **Map links.** A shortened Google Maps link that you add as a location is opened to find
   the place it points to.
@@ -52,7 +58,8 @@ recognition, your location, or a place name. See the permissions below.
   that service processes audio on-device or in the cloud is governed by that
   service's own settings and policy.
 - **Camera** — business-card and photo capture. Images are saved locally and
-  sent only to your configured AI provider for OCR/vision enrichment.
+  sent only to your configured AI provider for OCR/vision enrichment, and only with AI
+  features on.
 - **Location** — optional, only when you add a location to a capture. Your phone's
   location and geocoding services supply the position and place name, which are saved
   in the note.

@@ -933,3 +933,25 @@ describe("applyEnrichedIdea — capture metadata ownership", () => {
     expect(content).toContain("tags: [fresh, user]");
   });
 });
+
+describe("save-first with AI off", () => {
+  it("writes a finished note and enriches nothing", async () => {
+    const { getSettings } = await import("./settings");
+    const previous = await getSettings();
+    vi.mocked(getSettings).mockResolvedValue({ ...previous, aiEnabled: false });
+
+    const written = await writeRawIdea({ text: "just my words", tags: [] });
+    expect(written.markdown).not.toContain("status:");
+    expect(written.markdown).not.toContain("rev:");
+
+    const outcome = await enrichIdeaInPlace({
+      filepath: written.filepath,
+      expectedMtime: written.mtime,
+      expectedContent: written.markdown,
+      text: "just my words",
+      tags: [],
+    });
+    expect(outcome).toEqual({ kind: "off", markdown: written.markdown });
+    vi.mocked(getSettings).mockResolvedValue(previous);
+  });
+});

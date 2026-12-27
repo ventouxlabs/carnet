@@ -71,6 +71,8 @@ export function composeSettingsForSave(
   currentSettings: Settings,
 ): Settings {
   return {
+    // Written by its own switch as soon as it is flipped, like the provider list.
+    aiEnabled: currentSettings.aiEnabled,
     llmProviders: currentSettings.llmProviders,
     activeProviderId: currentSettings.activeProviderId,
     nextCustomSeq: currentSettings.nextCustomSeq,

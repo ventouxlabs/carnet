@@ -8,6 +8,7 @@
  * key depends on the vault profile those settings name.
  */
 
+import { isAiOn } from "./aiAccess";
 import { useEffect, useState } from "react";
 
 import { loadDraft, releaseDraft, saveDraft } from "./captureDraft";
@@ -66,7 +67,7 @@ export function useCaptureForm(mode: CaptureMode, phase: CapturePhase, editingSa
       .then((settings) => {
         const profileId = captureVaultContext(settings).profileId;
         if (!cancelled) setDraftProfileId(profileId);
-        setPreviewBeforeSave(settings.previewBeforeSave);
+        setPreviewBeforeSave(settings.previewBeforeSave && isAiOn(settings));
         setLlmBackend(settings.activeProviderId === "relais" ? "local" : "omniroute");
         if (Array.isArray(settings.llmProviders) && settings.llmProviders.length > 0) {
           setProviderLabel(

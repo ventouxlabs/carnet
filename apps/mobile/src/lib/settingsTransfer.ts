@@ -5,11 +5,13 @@
  * SecureStore-backed API-key fields in its in-memory Settings type, whereas a
  * transfer file must be safe to share and therefore never serializes them.
  */
+import { hasUsableProvider, isAiOn } from "./aiAccess";
 import { sanitizeCustomPrefixes } from "./inlineQueryPrefixes";
 import type { Settings } from "./settings";
 import type { ThemePreference } from "./themePreference";
 import {
   PROVIDER_PRESETS,
+  withMissingPresets,
   isLlmProvider,
   validateProvider,
   type LlmProvider,
@@ -22,6 +24,8 @@ export interface SettingsTransfer {
   format: typeof FORMAT;
   version: typeof VERSION;
   settings: {
+    /** Optional: exports before the switch must still import. */
+    aiEnabled?: boolean;
     llmProviders: LlmProvider[];
     activeProviderId: string;
     nextCustomSeq: number;
@@ -57,6 +61,7 @@ export function serializeSettingsTransfer(
     format: FORMAT,
     version: VERSION,
     settings: {
+      aiEnabled: isAiOn(settings),
       llmProviders: settings.llmProviders.map((provider) => ({ ...provider })),
       activeProviderId: settings.activeProviderId,
       nextCustomSeq: settings.nextCustomSeq,
@@ -105,13 +110,16 @@ export function parseSettingsTransfer(raw: string): ImportedSettings {
   }
   validateProvidersAndReferences(settings);
 
+  // Exports from before a preset existed do not carry it.
+  const providers = withMissingPresets(settings.llmProviders);
   return {
+    aiEnabled: settings.aiEnabled ?? hasUsableProvider(providers),
     // Strip allowInsecureTransport (#176) on import — a receiving device
     // must re-consent explicitly rather than silently inherit another
     // device's cleartext opt-in for a provider it may resolve to a
     // different address on THIS network. Consent is a per-device trust
     // decision, not a portable setting.
-    llmProviders: settings.llmProviders.map((provider) => ({
+    llmProviders: providers.map((provider) => ({
       ...provider,
       allowInsecureTransport: false,
     })),
@@ -200,6 +208,7 @@ function isPromptOverrides(value: unknown): value is Settings["promptOverrides"]
 
 function isValidSettingsShape(value: Record<string, unknown>): value is ImportedSettings {
   return (
+    (value.aiEnabled === undefined || typeof value.aiEnabled === "boolean") &&
     Array.isArray(value.llmProviders) &&
     value.llmProviders.length > 0 &&
     value.llmProviders.every(isLlmProvider) &&
@@ -226,6 +235,9 @@ function isValidSettingsShape(value: Record<string, unknown>): value is Imported
       value.themePreference === "dark")
   );
 }
+
+/** Presets an older export may lack; parseSettingsTransfer adds them. */
+const LATER_PRESET_IDS: ReadonlySet<string> = new Set(["anthropic", "gemini"]);
 
 function validateProvidersAndReferences(settings: ImportedSettings): void {
   const ids = new Set<string>();
@@ -256,6 +268,7 @@ function validateProvidersAndReferences(settings: ImportedSettings): void {
     }
   }
   for (const preset of PROVIDER_PRESETS) {
+    if (LATER_PRESET_IDS.has(preset.id)) continue;
     if (!ids.has(preset.id)) {
       throw new Error(`This settings export is missing the ${preset.label} provider.`);
     }

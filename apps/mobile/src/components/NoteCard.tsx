@@ -4,6 +4,7 @@ import { Card, Checkbox, Text } from "react-native-paper";
 import type { CaptureMode } from "../lib/storage";
 import { useCarnetTheme } from "../lib/theme";
 import { StampChip } from "./StampChip";
+import { useAiEnabled } from "../lib/useAiEnabled";
 
 /** Mode → stamp label/icon. Shared by Home cards and (later) browse surfaces. */
 export function modeStamp(mode: CaptureMode): { label: string; icon: string } {
@@ -86,6 +87,7 @@ export function NoteCard({
   onPress,
   onLongPress,
 }: NoteCardProps) {
+  const aiOn = useAiEnabled();
   const theme = useCarnetTheme();
   const { label, icon } = modeStamp(mode);
   const shownTags = tags.slice(0, MAX_TAGS);
@@ -144,7 +146,7 @@ export function NoteCard({
             <StampChip key={tag} label={`#${tag}`} />
           ))}
           {hiddenCount > 0 ? <StampChip label={`+${hiddenCount}`} /> : null}
-          {pendingEnrich ? (
+          {pendingEnrich && aiOn ? (
             <StampChip label="pending" icon="sync" tone="stamp" />
           ) : null}
         </View>

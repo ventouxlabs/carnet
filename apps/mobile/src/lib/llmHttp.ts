@@ -5,6 +5,7 @@
  * comment for the full decomposition map.
  */
 
+import { apiUrl } from "./apiEndpoint";
 import {
   filterFrontmatterKeys,
   normalizeFrontmatter,
@@ -194,7 +195,7 @@ export async function executeChat(
   const trimmedUrl = trimmed.replace(/\/+$/, "");
   assertHttpsOrLocal(trimmedUrl, label, allowInsecureTransport);
 
-  const url = `${trimmedUrl}/v1/chat/completions`;
+  const url = apiUrl(trimmedUrl, "chat/completions");
   const body = JSON.stringify({ model, messages, stream: false });
 
   return await guardedFetch(

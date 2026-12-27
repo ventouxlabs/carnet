@@ -1,4 +1,8 @@
 import { useMemo, useRef, useState } from "react";
+import { isAiOn } from "../lib/aiAccess";
+import type { ConfirmSaveResult } from "../lib/captureConfirmSave";
+import { savePlainJournal } from "../lib/plainCapture";
+import { rawPersonStemSource, writeRawPerson } from "../lib/personSaveFirst";
 import { Keyboard, ScrollView, StyleSheet } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -43,6 +47,7 @@ import { chainHistoryWrite } from "../lib/captureHistory";
 import { localId, todayLocal } from "../lib/captureLocalIds";
 import { confirmSaveIdea, confirmSaveJournal, confirmSavePerson } from "../lib/captureConfirmSave";
 import { saveDisabledHint } from "../lib/captureLeaveGuard";
+import { useAiShown } from "../lib/useAiShown";
 import { clearDraft } from "../lib/captureDraft";
 import { enqueue, getQueueDepth, type QueuePayload } from "../lib/queue";
 import { upsertNoteInIndex } from "../lib/vault";
@@ -89,6 +94,7 @@ interface PendingPerson {
 
 export default function CaptureScreen({ route, navigation }: Props) {
   const mode: CaptureMode = route.params.mode;
+  const aiShown = useAiShown();
   const [phase, setPhase] = useState<Phase>("input");
   // Metadata (tags/location/attachments) lives in a sheet behind the "+"
   // button so it never blocks writing — capture-first, file later.
@@ -436,6 +442,33 @@ export default function CaptureScreen({ route, navigation }: Props) {
     setPhase("input");
   };
 
+  /** Journal and Person with AI off: write once, record it, and leave. */
+  const saveWithoutAi = async (
+    write: (root: ReturnType<typeof resolveContextRoot> | undefined) => Promise<ConfirmSaveResult>,
+    superseded: () => boolean,
+  ): Promise<void> => {
+    try {
+      const context = attemptVaultContextRef.current;
+      const { filepath, markdown, title } = await write(context ? resolveContextRoot(context) : undefined);
+      setSavedFilepath(filepath);
+      // The note is already saved. A failed Recents write must not send the
+      // user back to Save, which would write it a second time.
+      await bookkeepConfirmedCapture({
+        mode, title, filepath, markdown, attemptVaultContextRef, draftProfileId,
+      }).catch((e: unknown) => console.warn("[Capture] history write failed:", e));
+      if (superseded()) return;
+      setText("");
+      setTranscript("");
+      setOcrText("");
+      setPhase("saved");
+      leaveSaved();
+    } catch (e: unknown) {
+      if (superseded()) return;
+      setError(e instanceof Error ? e.message : String(e));
+      setPhase("input");
+    }
+  };
+
   const submit = async () => {
     // The "+" metadata button already dismisses on open (QA finding: a still-open
     // keyboard renders over the near-black sheet in dark mode); Send needs the
@@ -457,8 +490,11 @@ export default function CaptureScreen({ route, navigation }: Props) {
     // This is intentionally before any provider or attachment await. Settings
     // can switch vaults while a slow model request is outstanding; its result
     // must keep this root, not follow the later active profile.
+    let aiOn = true;
     try {
-      attemptVaultContextRef.current = captureVaultContext(await getSettings());
+      const settings = await getSettings();
+      aiOn = isAiOn(settings);
+      attemptVaultContextRef.current = captureVaultContext(settings);
     } catch {
       // Preserve ordinary capture availability if settings storage is briefly
       // unavailable. Writers retain their existing active-root fallback.
@@ -471,7 +507,7 @@ export default function CaptureScreen({ route, navigation }: Props) {
       // instead of parking the text in the opaque queue.
       let offlineFromPreview: string | null = null;
       // Blocking-preview (opt-in, Idea only — a Note is always save-first):
-      if (!usesSaveFirst(previewBeforeSave, mode)) {
+      if (aiOn && !usesSaveFirst(previewBeforeSave, mode)) {
         try {
           const result = await enrichIdea(text.trim(), {
             vaultContext: attemptVaultContextRef.current ?? undefined,
@@ -637,6 +673,17 @@ export default function CaptureScreen({ route, navigation }: Props) {
         // The entry is gone from the file: this is a new capture after all.
         setEditingJournal(null);
       }
+      if (!aiOn) {
+        await saveWithoutAi(async (root) => {
+          const refs = await persistAttachments();
+          const saved = await savePlainJournal({
+            date: todayLocal(), text: combined, refs, tags, location, places, root,
+          });
+          clearStagedAttachmentsAndMeta();
+          return saved;
+        }, superseded);
+        return;
+      }
       try {
         const result = await enrichJournal(
           { transcript: combined, notes: "" },
@@ -668,6 +715,17 @@ export default function CaptureScreen({ route, navigation }: Props) {
     // Send after Edit on a saved raw note: resume that note (see resubmitPersonEdit).
     if (editingFilepath) {
       await resubmitPersonEdit(superseded);
+      return;
+    }
+    if (!aiOn) {
+      await saveWithoutAi(async (root) => {
+        const person = {
+          ocrResult: ocrText.trim(), context: text.trim(), tags, location: location ?? undefined,
+        };
+        const saved = await writeRawPerson(person, undefined, root);
+        clearStagedMeta();
+        return { ...saved, title: rawPersonStemSource(person) || "Person" };
+      }, superseded);
       return;
     }
     try {
@@ -830,7 +888,7 @@ export default function CaptureScreen({ route, navigation }: Props) {
             onOpenMeta={() => setMetaOpen(true)}
             onSubmit={submit}
             canSubmit={canSubmit}
-            disabledHint={saveDisabledHint(mode)}
+            disabledHint={saveDisabledHint(mode, aiShown)}
             queueDepth={queueDepth}
             error={error}
           />

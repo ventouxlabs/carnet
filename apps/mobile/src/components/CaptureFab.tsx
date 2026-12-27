@@ -5,6 +5,7 @@ import * as Haptics from "expo-haptics";
 
 import { MIN_TAP_TARGET, useCarnetTheme } from "../lib/theme";
 import { dismissFabHint, shouldShowFabHint } from "../lib/fabHint";
+import { useAiEnabled } from "../lib/useAiEnabled";
 
 export type CaptureTarget =
   | { kind: "capture"; mode: "idea" | "note" | "journal" | "person" }
@@ -69,6 +70,7 @@ const SHEET_ROWS: Array<{
  */
 export function CaptureFab({ onCapture }: CaptureFabProps) {
   const theme = useCarnetTheme();
+  const aiOn = useAiEnabled();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [showHint, setShowHint] = useState(false);
 
@@ -170,7 +172,9 @@ export function CaptureFab({ onCapture }: CaptureFabProps) {
             <List.Item
               key={row.key}
               title={row.title}
-              description={row.description}
+              description={
+                row.key === "person" && !aiOn ? "Type or dictate a contact" : row.description
+              }
               left={(p) => <List.Icon {...p} icon={row.icon} />}
               onPress={() => pick(row.target)}
               style={{ minHeight: MIN_TAP_TARGET }}

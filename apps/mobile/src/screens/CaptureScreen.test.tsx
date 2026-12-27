@@ -1693,3 +1693,44 @@ describe("CaptureScreen (journal) — offline", () => {
     expect(saveRawJournalOffline).not.toHaveBeenCalled();
   });
 });
+
+describe("CaptureScreen — AI off", () => {
+  beforeEach(() => {
+    vi.mocked(getSettings).mockResolvedValue({
+      aiEnabled: false,
+      previewBeforeSave: true,
+    } as Awaited<ReturnType<typeof getSettings>>);
+  });
+
+  it("appends a journal entry as written, with no model call, marker or queue row", async () => {
+    vi.mocked(appendJournal).mockResolvedValueOnce({
+      filepath: "file:///v/Journal/today.md",
+      markdown: "plain day",
+    } as Awaited<ReturnType<typeof appendJournal>>);
+    renderScreen("journal");
+    const input = await screen.findByPlaceholderText("Transcript — speak or type");
+    fireEvent.change(input, { target: { value: "walked the dog" } });
+    fireEvent.click(screen.getByText("Save"));
+
+    await waitFor(() => expect(appendJournal).toHaveBeenCalledTimes(1));
+    const written = vi.mocked(appendJournal).mock.calls[0][1];
+    expect(written).toContain("walked the dog");
+    expect(written).not.toContain("pending");
+    expect(enrichJournal).not.toHaveBeenCalled();
+    expect(saveRawJournalOffline).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("writes an idea at once even with preview-before-save on", async () => {
+    vi.mocked(writeRawIdea).mockResolvedValueOnce({
+      filepath: "file:///v/Ideas/a.md", slug: "a", mtime: null, markdown: "a\n",
+    });
+    renderScreen("idea");
+    const input = await screen.findByPlaceholderText("What's on your mind?");
+    fireEvent.change(input, { target: { value: "a" } });
+    fireEvent.click(screen.getByText("Save"));
+
+    await waitFor(() => expect(writeRawIdea).toHaveBeenCalledTimes(1));
+    expect(enrichIdea).not.toHaveBeenCalled();
+  });
+});

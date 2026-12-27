@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type Ref } from "react";
+import { useAiEnabled } from "../lib/useAiEnabled";
 import { Keyboard, StyleSheet, View } from "react-native";
 import { Button, HelperText, TextInput } from "react-native-paper";
 
@@ -135,6 +136,7 @@ function PersonInput({
 }: PersonInputProps) {
   const theme = useCarnetTheme();
   const [scannerVisible, setScannerVisible] = useState(false);
+  const aiOn = useAiEnabled();
   const [hint, setHint] = useState<string | null>(null);
   // The scanner keeps the callback from when the scan was confirmed, and reading
   // a card takes seconds: append to the text as it is by then.
@@ -152,9 +154,12 @@ function PersonInput({
 
   return (
     <View style={styles.personBlock}>
-      <Button icon="camera" mode="contained-tonal" onPress={open} contentStyle={styles.minTap}>
-        Scan card
-      </Button>
+      {/* Reading a card is a vision-model call. */}
+      {aiOn ? (
+        <Button icon="camera" mode="contained-tonal" onPress={open} contentStyle={styles.minTap}>
+          Scan card
+        </Button>
+      ) : null}
       {hint && (
         <HelperText type="info" visible>
           {hint}
@@ -162,7 +167,7 @@ function PersonInput({
       )}
       <TextInput
         {...caretProps(theme)}
-        placeholder="Card text — scan or type"
+        placeholder={aiOn ? "Card text — scan or type" : "Card text"}
         mode="flat"
         multiline
         numberOfLines={4}
