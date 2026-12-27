@@ -1,5 +1,6 @@
 import { Keyboard, StyleSheet, View } from "react-native";
 import { useAiEnabled } from "../lib/useAiEnabled";
+import { useAiShown } from "../lib/useAiShown";
 import {
   ActivityIndicator,
   Banner,
@@ -50,6 +51,7 @@ export function CaptureActionBar({
   error,
 }: CaptureActionBarProps) {
   const theme = useCarnetTheme();
+  const aiShown = useAiShown();
   return (
     <>
       <View style={styles.actionBar}>
@@ -92,7 +94,7 @@ export function CaptureActionBar({
           {disabledHint}
         </HelperText>
       ) : null}
-      {queueDepth > 0 && (
+      {aiShown && queueDepth > 0 && (
         <HelperText type="info" visible>
           {queueDepth} note{queueDepth > 1 ? "s" : ""} saved, waiting to be
           tidied up — that happens automatically.

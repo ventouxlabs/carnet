@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useMemo, useRef, useState } from "react";
 import { isAiOn } from "../lib/aiAccess";
 import type { ConfirmSaveResult } from "../lib/captureConfirmSave";
 import { savePlainJournal } from "../lib/plainCapture";
@@ -47,7 +47,7 @@ import { chainHistoryWrite } from "../lib/captureHistory";
 import { localId, todayLocal } from "../lib/captureLocalIds";
 import { confirmSaveIdea, confirmSaveJournal, confirmSavePerson } from "../lib/captureConfirmSave";
 import { saveDisabledHint } from "../lib/captureLeaveGuard";
-import { lastKnownAiEnabled, subscribeAiEnabled } from "../lib/aiEnabledSignal";
+import { useAiShown } from "../lib/useAiShown";
 import { clearDraft } from "../lib/captureDraft";
 import { enqueue, getQueueDepth, type QueuePayload } from "../lib/queue";
 import { upsertNoteInIndex } from "../lib/vault";
@@ -94,8 +94,7 @@ interface PendingPerson {
 
 export default function CaptureScreen({ route, navigation }: Props) {
   const mode: CaptureMode = route.params.mode;
-  // No read of its own: App.tsx and every settings save publish the switch.
-  const aiShown = useSyncExternalStore(subscribeAiEnabled, lastKnownAiEnabled);
+  const aiShown = useAiShown();
   const [phase, setPhase] = useState<Phase>("input");
   // Metadata (tags/location/attachments) lives in a sheet behind the "+"
   // button so it never blocks writing — capture-first, file later.
@@ -452,9 +451,11 @@ export default function CaptureScreen({ route, navigation }: Props) {
       const context = attemptVaultContextRef.current;
       const { filepath, markdown, title } = await write(context ? resolveContextRoot(context) : undefined);
       setSavedFilepath(filepath);
+      // The note is already saved. A failed Recents write must not send the
+      // user back to Save, which would write it a second time.
       await bookkeepConfirmedCapture({
         mode, title, filepath, markdown, attemptVaultContextRef, draftProfileId,
-      });
+      }).catch((e: unknown) => console.warn("[Capture] history write failed:", e));
       if (superseded()) return;
       setText("");
       setTranscript("");

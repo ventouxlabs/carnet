@@ -332,7 +332,7 @@ export default function PhotoCaptureScreen({ navigation }: Props) {
       <View style={styles.loading}>
         <ActivityIndicator size="large" />
         <Text variant="bodyMedium" style={styles.dim}>
-          {providerLabel} is structuring the photo…
+          {aiOn ? `${providerLabel} is structuring the photo…` : "Saving…"}
         </Text>
       </View>
     );
