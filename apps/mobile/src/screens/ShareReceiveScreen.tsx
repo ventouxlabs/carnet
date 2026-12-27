@@ -13,6 +13,8 @@
  * so the offline path is solid before we layer LLM calls on top.
  */
 
+import { isAiOn } from "../lib/aiAccess";
+import { imageStub, linkStub } from "../lib/plainCapture";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Image, ScrollView, StyleSheet, View } from "react-native";
 import {
@@ -191,8 +193,11 @@ export default function ShareReceiveScreen({ navigation }: Props) {
     // The stubs written below without a model never pass the provider seam, so
     // they need the vault's custom Dataview prefixes handed in here.
     let sanitizeOptions: SanitizeOptions = {};
+    let aiOn = true;
     try {
       const settings = await getSettings();
+      aiOn = isAiOn(settings);
+      if (!aiOn) setSavingDetail("Saving…");
       sanitizeOptions = { inlineQueryPrefixes: settings.dataviewInlinePrefixes };
       vaultContext = captureVaultContext(settings);
     } catch {
@@ -250,7 +255,14 @@ export default function ShareReceiveScreen({ navigation }: Props) {
         // screen — still save a stub so the share isn't dropped, but never
         // silently.
         let enrichedMd: string;
-        try {
+        const stub = (unavailable: boolean): string =>
+          sanitizeMarkdown(
+            imageStub({ kind: "shared-image", slug: slugFallback, context: ctx, unavailable }),
+            sanitizeOptions,
+          );
+        if (!aiOn) {
+          enrichedMd = stub(false);
+        } else try {
           const result = await enrichSharedImage(
             { base64, mimeType: mime, context: ctx },
             { vaultContext },
@@ -264,10 +276,7 @@ export default function ShareReceiveScreen({ navigation }: Props) {
           // sanitizeMarkdown runs on the LLM path inside executeChat; this
           // degraded stub skips the LLM, so it must sanitize here — the vault
           // is a Dataview/Templater execution surface (see enrichSanitize.ts).
-          enrichedMd = sanitizeMarkdown(
-            `---\ncreated: ${new Date().toISOString()}\nkind: shared-image\ntags: [shared, image]\n---\n# Shared image ${slugFallback}\n\n## What's in this\n(Vision enrichment unavailable — see image.)\n\n## Context\n${ctx || "(none provided)"}`,
-            sanitizeOptions,
-          );
+          enrichedMd = stub(true);
         }
 
         title = deriveTitle(enrichedMd) || `Shared image ${slugFallback}`;
@@ -413,7 +422,13 @@ export default function ShareReceiveScreen({ navigation }: Props) {
       } else if (url || text) {
         // URL/text share: text-only enrichment.
         let enrichedMd: string;
-        try {
+        // Skips the LLM and interpolates another app's text, so sanitize here
+        // or a shared dataviewjs/Templater payload executes in Obsidian.
+        const stub = (): string =>
+          sanitizeMarkdown(linkStub({ slug: slugFallback, url, text, context: ctx }), sanitizeOptions);
+        if (!aiOn) {
+          enrichedMd = stub();
+        } else try {
           // Honest spinner copy: previews can take up to 8s on slow
           // networks. Once the preview settles, flip the message so
           // the user knows the slower model call is now in flight.
@@ -436,15 +451,7 @@ export default function ShareReceiveScreen({ navigation }: Props) {
           console.warn("[ShareReceive] link enrichment failed:", reason);
           setDegradedReason(reason);
           setDegradedOffline(isOfflineCaptureError(e));
-          const head = url ? "Shared link" : "Shared text";
-          // Degraded stub bypasses the LLM (where sanitizeMarkdown normally
-          // runs) and interpolates ATTACKER-CONTROLLED share text into the
-          // body — sanitize here or a shared dataviewjs/Templater payload
-          // lands in the vault verbatim and executes in Obsidian.
-          enrichedMd = sanitizeMarkdown(
-            `---\ncreated: ${new Date().toISOString()}\nkind: ${url ? "shared-link" : "shared-text"}\ntags: [shared]\n---\n# ${head} ${slugFallback}\n\n${url ? `## Source\n<${url}>\n\n` : ""}${text && text !== url ? `## Excerpt\n${text}\n\n` : ""}## Context\n${ctx || "(none provided)"}`,
-            sanitizeOptions,
-          );
+          enrichedMd = stub();
         }
 
         title = deriveTitle(enrichedMd) || (url ? `Shared link ${slugFallback}` : `Shared text ${slugFallback}`);

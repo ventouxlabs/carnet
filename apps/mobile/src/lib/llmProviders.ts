@@ -102,6 +102,22 @@ export const PROVIDER_PRESETS: readonly LlmProvider[] = [
     visionModel: "",
     preset: "openrouter",
   },
+  {
+    id: "anthropic",
+    label: "Anthropic",
+    baseUrl: "https://api.anthropic.com",
+    model: "",
+    visionModel: "",
+    preset: "anthropic",
+  },
+  {
+    id: "gemini",
+    label: "Google Gemini",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    model: "",
+    visionModel: "",
+    preset: "gemini",
+  },
 ];
 
 /**
@@ -111,6 +127,13 @@ export const PROVIDER_PRESETS: readonly LlmProvider[] = [
  */
 export function buildDefaultProviders(): LlmProvider[] {
   return PROVIDER_PRESETS.map((p) => ({ ...p }));
+}
+
+/** Append presets added since a list was stored or exported. Existing entries,
+ * and their order, are left as they are. */
+export function withMissingPresets(providers: readonly LlmProvider[]): LlmProvider[] {
+  const ids = new Set(providers.map((p) => p.id));
+  return [...providers, ...buildDefaultProviders().filter((p) => !ids.has(p.id))];
 }
 
 /**

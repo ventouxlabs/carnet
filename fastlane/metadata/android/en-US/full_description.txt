@@ -14,9 +14,9 @@ You can also share links, text, images and files from other apps, or reply to a 
 
 Search titles, tags and full text. See every open task in the vault on one screen and tick it off in the original file. Ask a question about the notes a search finds, and get an answer that links back to them.
 
-The titles, tags and tidying up come from an AI provider you choose: a model on the phone through Relais, one on your own network, or a hosted service such as OpenAI, Groq or OpenRouter. Reading business cards and describing photos needs a model that accepts images.
+AI is an optional add-on, off until you turn it on. Titles, tags and tidying up then come from a provider you choose with your own key: a model on the phone through Relais, one on your own network, or a hosted service such as OpenAI, Anthropic, Google Gemini, Groq or OpenRouter. Reading business cards and describing photos needs a model that accepts images.
 
-Ideas, notes, photos, audio and shared items save without a provider. Journal and Contact need one set up first. If your provider cannot be reached, your words are saved anyway and finished later.
+With AI off, everything you capture is saved as you wrote it. With it on, if your provider cannot be reached, your words are saved anyway and finished later.
 
 Carnet has no analytics and no trackers. It connects to the AI provider and Karakeep server you set up, and fetches a page when you share a link to it. API keys are kept in Android's secure storage.
 

@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Choose an AI provider · Carnet</title>
-<meta name="description" content="Set up Relais, Ollama, OpenAI, Groq, OpenRouter or another OpenAI-compatible provider in Carnet.">
-<meta property="og:title" content="Choose an AI provider · Carnet">
-<meta property="og:description" content="Set up Relais, Ollama, OpenAI, Groq, OpenRouter or another OpenAI-compatible provider in Carnet.">
+<title>Add AI, if you want it · Carnet</title>
+<meta name="description" content="Set up optional AI in Carnet with Relais, Ollama, OpenAI, Anthropic, Google Gemini or any OpenAI-compatible provider.">
+<meta property="og:title" content="Add AI, if you want it · Carnet">
+<meta property="og:description" content="Set up optional AI in Carnet with Relais, Ollama, OpenAI, Anthropic, Google Gemini or any OpenAI-compatible provider.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://ventouxlabs.github.io/carnet/guides/ai.html">
 <meta property="og:image" content="https://ventouxlabs.github.io/carnet/img/social.jpg">
@@ -21,21 +21,17 @@
 <nav aria-label="Main"><a href="../guides/index.html">Guides</a><a href="https://github.com/ventouxlabs/carnet">Source</a><a class="btn small" href="../index.html#get">Download</a></nav></header>
 <main id="main">
 <article class="guide"><p class="crumb"><a href="index.html">Guides</a></p>
-<h1>Choose an AI provider</h1>
-<p class="lede">The provider adds titles, tags and structure to what you capture. You choose it, and you pay for it if it charges. Carnet comes with none set up.</p>
-<h2>What works without one</h2>
-<table><thead><tr><th>Capture</th><th>With no provider</th></tr></thead><tbody>
-<tr><td>Idea, Note</td><td>Saved as you wrote them</td></tr>
-<tr><td>Photo, shared items</td><td>Saved with a basic note</td></tr>
-<tr><td>Audio</td><td>Saved, and can be transcribed</td></tr>
-<tr><td>Journal, Contact</td><td>Not saved. The text stays on screen</td></tr></tbody></table>
+<h1>Add AI, if you want it</h1>
+<p class="lede">AI is an optional add-on that gives your captures titles, tags and structure. Turn on <strong>Settings → AI features</strong> and bring your own provider or API key. You pay the provider if it charges.</p>
+<h2>With AI features off</h2>
+<p>Every capture, Journal and Contact included, is saved as you wrote it. No note or photo is sent to an AI provider, and the AI buttons are hidden. Dictation and audio transcription still work, because they run on the phone. Turning the switch off keeps the provider and keys you saved.</p>
 <h2>Pick one</h2>
 <dl><dt>On the phone</dt><dd><a href="https://ventouxlabs.github.io/relais/">Relais</a> runs a model on the phone itself. Notes stay on the device and it works in airplane mode. It needs a capable phone.</dd>
 <dt>On your network</dt><dd>Ollama, LM Studio or anything else that speaks the OpenAI API. Add it with <strong>Add custom provider</strong>.</dd>
-<dt>Hosted</dt><dd>OpenAI, Groq and OpenRouter are ready to pick. Your notes are sent to that company under its terms.</dd></dl>
+<dt>Hosted</dt><dd>OpenAI, Anthropic, Google Gemini, Groq and OpenRouter are ready to pick. Any other service with an OpenAI-compatible API works with <strong>Add custom provider</strong>. Your notes are sent to that company under its terms.</dd></dl>
 <h2>Set it up</h2>
-<div class="with"><ol><li>Open <strong>Settings</strong> and tap the provider under <strong>LLM provider</strong>.</li>
-<li>Enter the base URL if it is blank, without <code>/v1</code> at the end.</li><li>Enter your API key if the provider needs one. It is kept in Android's secure storage.</li>
+<div class="with"><ol><li>Open <strong>Settings</strong>, turn on <strong>AI features</strong> and tap the provider under <strong>LLM provider</strong>.</li>
+<li>Enter the base URL if it is blank.</li><li>Enter your API key if the provider needs one. It is kept in Android's secure storage.</li>
 <li>Enter a model name, or tap <strong>Browse available models</strong>.</li><li>Tap <strong>Save provider</strong>, then <strong>Test connection</strong>.</li></ol>
 <figure class="phone"><img src="../img/provider.webp" alt="The LLM provider section of Settings, with Relais selected and a model name filled in" width="672" height="1496" loading=lazy></figure></div>
 <h2>Cards and photos</h2>

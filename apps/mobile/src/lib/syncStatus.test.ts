@@ -70,3 +70,22 @@ describe("getSyncStatus", () => {
     expect(s.detail).toMatch(/check the OmniRoute settings/);
   });
 });
+
+describe("deriveSyncStatus with AI off", () => {
+  it("is quiet when every waiting capture is already in the vault", () => {
+    const s = deriveSyncStatus(2, 1, "Groq", false, 0);
+    expect(s).toEqual({
+      state: "idle",
+      pending: 0,
+      failed: 0,
+      detail: "All captures are written to the vault.",
+    });
+  });
+
+  it("still warns about captures that exist only in the queue", () => {
+    const s = deriveSyncStatus(2, 1, "Groq", false, 1);
+    expect(s.state).toBe("error");
+    expect(s.detail).toMatch(/1 capture isn't saved to your vault yet/);
+    expect(s.detail).toMatch(/turn on AI features/i);
+  });
+});

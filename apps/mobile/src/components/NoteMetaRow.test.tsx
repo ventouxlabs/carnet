@@ -6,6 +6,12 @@ import { PaperProvider } from "react-native-paper";
 import { carnetLight } from "../lib/theme";
 import { NoteMetaRow } from "./NoteMetaRow";
 
+// The switch reader pulls in native settings storage; answer from the signal.
+vi.mock("../lib/aiEnabled", async () => {
+  const { lastKnownAiEnabled } = await import("../lib/aiEnabledSignal");
+  return { isAiEnabled: async () => lastKnownAiEnabled() };
+});
+
 afterEach(cleanup);
 
 describe("NoteMetaRow", () => {

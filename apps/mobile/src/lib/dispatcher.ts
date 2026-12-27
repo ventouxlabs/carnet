@@ -45,6 +45,7 @@
  * here.
  */
 
+import { isAiOn } from "./aiAccess";
 import { getSettings, getPromptOverrides, DEFAULT_OMNIROUTE_MODEL, type Settings } from "./settings";
 import { getVaultTagStrings } from "./vaultTagHint";
 import type { VaultContext } from "./vaultContext";
@@ -124,6 +125,13 @@ export type { EnrichResult } from "./llmClient";
  * their own baseUrl/model defaulting above, just not a separate label.
  */
 async function buildConfig(settings: Settings, providerId: string): Promise<ProviderConfig> {
+  // The hard gate: every model request is configured here, so none can be
+  // made while the switch is off. Not-configured, so nothing retries or queues.
+  if (!isAiOn(settings)) {
+    throw new llmClient.LlmClientError("AI features are turned off in Settings", 0, {
+      notConfigured: true,
+    });
+  }
   const provider = resolveActiveProvider(settings.llmProviders, providerId);
   const apiKey = await providerKeys.getKey(provider.id);
 

@@ -241,12 +241,12 @@ describe("getQueueCounts", () => {
       { id: "b", mode: "idea", payload_json: "{}", created_at: 2, attempts: 3, last_error: "5xx" },
       { id: "c", mode: "idea", payload_json: "{}", created_at: 3, attempts: 10, last_error: "401" },
     ]);
-    expect(await getQueueCounts()).toEqual({ pending: 2, failed: 1 });
+    expect(await getQueueCounts()).toEqual({ pending: 2, failed: 1, unsaved: 3 });
   });
 
   it("returns zeros on an empty queue", async () => {
     _store.delete(QUEUE_KEY);
-    expect(await getQueueCounts()).toEqual({ pending: 0, failed: 0 });
+    expect(await getQueueCounts()).toEqual({ pending: 0, failed: 0, unsaved: 0 });
   });
 });
 
@@ -1418,5 +1418,23 @@ describe("dismissFailedRows", () => {
     seed([row("new", { mode: "idea", text: "a", filepath: "file:///a.md" })]);
     await dismissFailedRows(["other"]);
     expect(rows()).toHaveLength(1);
+  });
+});
+
+describe("drainQueue with AI off", () => {
+  it("leaves rows queued with no attempts used", async () => {
+    const { getSettings } = await import("./settings");
+    const previous = await getSettings();
+    const { enrichIdea } = await import("./llmClient");
+    vi.mocked(enrichIdea).mockClear();
+    await enqueue({ mode: "idea", text: "wait for me" });
+    vi.mocked(getSettings).mockResolvedValue({ ...previous, aiEnabled: false });
+
+    await drainQueue();
+
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].attempts).toBe(0);
+    expect(enrichIdea).not.toHaveBeenCalled();
+    vi.mocked(getSettings).mockResolvedValue(previous);
   });
 });

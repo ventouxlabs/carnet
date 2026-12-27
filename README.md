@@ -60,7 +60,7 @@ inside the app. Carnet is not on F-Droid or
 
 You can also share links, text, images and files from other apps, reply to the capture
 notification (GitHub version only), or use the home screen widget. Inside the app you can search titles, tags and
-full text, and ask your AI provider about the notes a search finds.
+full text, and, with AI on, ask your provider about the notes a search finds.
 
 The **Todos** screen collects Markdown checkboxes across the active vault. Search
 matches task text or the source note title. Choose **Open**, **Completed**, or
@@ -73,18 +73,17 @@ still updates the checkbox in its original Markdown file.
 
 Any note can optionally be pushed to a self-hosted **Karakeep** instance from its detail screen ("Send to Karakeep" → text bookmark + tags + image/file attachments). Export is opt-in and configured per device.
 
-## AI providers
+## AI (optional)
 
-The titles, tags and tidying up come from a provider you choose in **Settings**. Nothing is
-set up by default.
+Carnet works without AI. Turn on **Settings → AI features** to have titles, tags and tidying
+up done by a provider you choose, with your own API key. New installs start with it off.
 
 - **On the phone:** [Relais](https://github.com/ventouxlabs/relais)
 - **On your network:** OmniRoute, Ollama, LM Studio or another OpenAI-compatible server
-- **Hosted:** OpenAI, Groq or OpenRouter
+- **Hosted:** OpenAI, Anthropic, Google Gemini, Groq, OpenRouter or any OpenAI-compatible API
 
-Ideas, Notes, Photos, Audio and shared items save without a provider. Journal and Contact
-need one set up first. If a provider you have set up cannot be reached, the words are saved
-anyway and finished later.
+With AI off, every capture is saved as you wrote it. With it on, if your provider cannot be
+reached, the words are saved anyway and finished later.
 
 ## How it works
 

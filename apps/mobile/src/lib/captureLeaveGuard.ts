@@ -69,8 +69,12 @@ export function useDiscardGuard(
 }
 
 /** Why Save is disabled, for the helper line under the action bar. */
-export function saveDisabledHint(mode: string): string {
+export function saveDisabledHint(mode: string, aiOn: boolean = true): string {
   if (mode === "journal") return "Write or dictate something to enable Save.";
-  if (mode === "person") return "Scan a card or type some text to enable Save.";
+  if (mode === "person") {
+    return aiOn
+      ? "Scan a card or type some text to enable Save."
+      : "Type or dictate something to enable Save.";
+  }
   return "Type or dictate something to enable Save.";
 }

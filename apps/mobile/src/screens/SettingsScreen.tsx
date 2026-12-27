@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useAiEnabled } from "../lib/useAiEnabled";
 import { type LayoutChangeEvent, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { StorageAccessFramework } from "expo-file-system/legacy";
 import {
@@ -102,6 +103,7 @@ export default function SettingsScreen({ route }: Props = {}) {
   const [newVaultName, setNewVaultName] = useState("");
   const [newVaultRoot, setNewVaultRoot] = useState("");
   const [addingVault, setAddingVault] = useState(false);
+  const aiOn = useAiEnabled();
   const scrollRef = useRef<ScrollView>(null);
   /** Opened from "Pick a folder": hold the page at Storage while the sections
    * above it load and push it down, until the user scrolls for themselves. */
@@ -179,6 +181,15 @@ export default function SettingsScreen({ route }: Props = {}) {
       </View>
     );
   }
+
+  // Written at once, like the provider list: Save is not needed for it.
+  const toggleAi = async (next: boolean) => {
+    try {
+      await savePersistedOnly({ ...(await getSettings()), aiEnabled: next });
+    } catch (e: unknown) {
+      setPickerError(errorMessage(e, "Couldn't change AI features"));
+    }
+  };
 
   const update = (patch: Partial<FormState>) => {
     setForm({ ...form, ...patch });
@@ -584,7 +595,31 @@ export default function SettingsScreen({ route }: Props = {}) {
           style={{ marginBottom: spacing.sm }}
         />
 
-        <LlmProviderSection theme={theme} onError={setPickerError} />
+        <View style={styles.notificationSection}>
+          <List.Item
+            title="AI features"
+            description={
+              aiOn
+                ? "Captures are tidied by the provider you set up below"
+                : "Off — captures are saved just as you write them"
+            }
+            left={(p) => <List.Icon {...p} icon="auto-fix" />}
+            right={() => (
+              <Switch
+                accessibilityLabel="AI features"
+                value={aiOn}
+                onValueChange={(next) => void toggleAi(next)}
+              />
+            )}
+            style={styles.notificationRow}
+          />
+          <HelperText type="info" visible>
+            Optional. Needs your own AI provider or API key. Turning this off keeps the
+            provider and keys you saved.
+          </HelperText>
+        </View>
+
+        {aiOn ? <LlmProviderSection theme={theme} onError={setPickerError} /> : null}
 
         <Text
           variant="titleMedium"
@@ -775,7 +810,7 @@ export default function SettingsScreen({ route }: Props = {}) {
 
         <View style={styles.notificationSection}>
           <Text variant="titleMedium" style={styles.promptSectionTitle}>
-            AI behavior
+            {aiOn ? "AI behavior" : "Notes and audio"}
           </Text>
           <List.Item
             title="Auto-transcribe audio on save"
@@ -796,53 +831,56 @@ export default function SettingsScreen({ route }: Props = {}) {
             style={styles.notificationRow}
           />
           <HelperText type="info" visible>
-            Doubles your active provider's API spend per audio capture. Skip if you only
-            transcribe occasionally.
+            Runs on this device; no AI provider is needed.
           </HelperText>
-          <List.Item
-            title="Preview ideas before saving"
-            description={
-              form.previewBeforeSave
-                ? "Idea captures wait for enrichment, then you review + Save"
-                : "Off — ideas save instantly and enrich in the background"
-            }
-            left={(p) => <List.Icon {...p} icon="eye-check" />}
-            right={() => (
-              <Switch
-                value={form.previewBeforeSave}
-                onValueChange={(next) => update({ previewBeforeSave: next })}
-              />
-            )}
-            style={styles.notificationRow}
-          />
-          <HelperText type="info" visible>
-            Default off: an idea is written to your vault the moment you tap Save,
-            and the AI structures it afterwards. Turn on to vet the AI's version
-            before it lands. Contacts always preview regardless of this setting.
-          </HelperText>
-          <List.Item
-            title="Reuse existing vault tags"
-            description={
-              form.useExistingTagsForAutoTag
-                ? "Auto-tagging prefers tags your vault already uses"
-                : "Off — tags are suggested from the content alone"
-            }
-            left={(p) => <List.Icon {...p} icon="tag-multiple" />}
-            right={() => (
-              <Switch
-                value={form.useExistingTagsForAutoTag}
-                onValueChange={(next) =>
-                  update({ useExistingTagsForAutoTag: next })
+          {aiOn ? (
+            <>
+              <List.Item
+                title="Preview ideas before saving"
+                description={
+                  form.previewBeforeSave
+                    ? "Idea captures wait for enrichment, then you review + Save"
+                    : "Off — ideas save instantly and enrich in the background"
                 }
+                left={(p) => <List.Icon {...p} icon="eye-check" />}
+                right={() => (
+                  <Switch
+                    value={form.previewBeforeSave}
+                    onValueChange={(next) => update({ previewBeforeSave: next })}
+                  />
+                )}
+                style={styles.notificationRow}
               />
-            )}
-            style={styles.notificationRow}
-          />
-          <HelperText type="info" visible>
-            Shows the AI the tags already in your vault so it reuses "dev" instead
-            of adding "development" alongside it. It can still create a new tag
-            when nothing fits.
-          </HelperText>
+              <HelperText type="info" visible>
+                Default off: an idea is written to your vault the moment you tap Save,
+                and the AI structures it afterwards. Turn on to vet the AI's version
+                before it lands. Contacts always preview regardless of this setting.
+              </HelperText>
+              <List.Item
+                title="Reuse existing vault tags"
+                description={
+                  form.useExistingTagsForAutoTag
+                    ? "Auto-tagging prefers tags your vault already uses"
+                    : "Off — tags are suggested from the content alone"
+                }
+                left={(p) => <List.Icon {...p} icon="tag-multiple" />}
+                right={() => (
+                  <Switch
+                    value={form.useExistingTagsForAutoTag}
+                    onValueChange={(next) =>
+                      update({ useExistingTagsForAutoTag: next })
+                    }
+                  />
+                )}
+                style={styles.notificationRow}
+              />
+              <HelperText type="info" visible>
+                Shows the AI the tags already in your vault so it reuses "dev" instead
+                of adding "development" alongside it. It can still create a new tag
+                when nothing fits.
+              </HelperText>
+            </>
+          ) : null}
           <List.Item
             title="Rich text editor (beta)"
             description={
@@ -917,10 +955,12 @@ export default function SettingsScreen({ route }: Props = {}) {
           </View>
         ) : null}
 
-        <PromptOverridesSection
-          overrides={form.promptOverrides}
-          onChange={(next) => update({ promptOverrides: next })}
-        />
+        {aiOn ? (
+          <PromptOverridesSection
+            overrides={form.promptOverrides}
+            onChange={(next) => update({ promptOverrides: next })}
+          />
+        ) : null}
 
         <SettingsTransferSection
           onImportSettings={importSettings}

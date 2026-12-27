@@ -11,6 +11,7 @@
  * before calling it.
  */
 
+import { isAiOn } from "./aiAccess";
 import { getQueueCounts } from "./queue";
 import { getSettings } from "./settings";
 import { resolveActiveProvider, UNKNOWN_PROVIDER_LABEL } from "./llmProviders";
@@ -33,7 +34,24 @@ export function deriveSyncStatus(
   pending: number,
   failed: number,
   providerLabel: string = UNKNOWN_PROVIDER_LABEL,
+  aiOn: boolean = true,
+  unsaved: number = 0,
 ): SyncStatus {
+  // With AI off, a row whose note is already saved is nothing to report. One
+  // that is not in the vault yet must never be hidden.
+  if (!aiOn) {
+    if (unsaved === 0) {
+      return { state: "idle", pending: 0, failed: 0, detail: "All captures are written to the vault." };
+    }
+    return {
+      state: "error",
+      pending,
+      failed,
+      detail:
+        `${unsaved} capture${unsaved === 1 ? " isn't" : "s aren't"} saved to your vault yet. ` +
+        "Turn on AI features in Settings to finish saving.",
+    };
+  }
   if (failed > 0) {
     return {
       state: "error",
@@ -66,7 +84,7 @@ export function deriveSyncStatus(
 /** Read the queue and settings, and derive the indicator state naming the
  * active provider. */
 export async function getSyncStatus(): Promise<SyncStatus> {
-  const [{ pending, failed }, settings] = await Promise.all([
+  const [{ pending, failed, unsaved }, settings] = await Promise.all([
     getQueueCounts(),
     getSettings(),
   ]);
@@ -74,5 +92,5 @@ export async function getSyncStatus(): Promise<SyncStatus> {
     settings.llmProviders,
     settings.activeProviderId,
   ).label;
-  return deriveSyncStatus(pending, failed, providerLabel);
+  return deriveSyncStatus(pending, failed, providerLabel, isAiOn(settings), unsaved);
 }

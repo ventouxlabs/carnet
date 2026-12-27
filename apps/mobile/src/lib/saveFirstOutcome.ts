@@ -58,6 +58,7 @@ export function planSaveFirstOutcome(
 ): SaveFirstPlan {
   switch (outcome.kind) {
     case "updated":
+    case "off":
       return { kind: "close", markdown: outcome.markdown };
     case "conflict":
       return { kind: "conflict", notice: SAVE_FIRST_CONFLICT_NOTICE };

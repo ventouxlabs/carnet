@@ -22,6 +22,7 @@
  * testable without a renderer.
  */
 
+import { isAiEnabled } from "./aiEnabled";
 import {
   getModificationTime,
   injectAttachments,
@@ -30,8 +31,7 @@ import {
   updateNoteIfUnchanged,
   writeIdea,
   writeNote,
-  type AttachmentRef,
-} from "./writer";
+  type AttachmentRef, readNote } from "./writer";
 import type { Root } from "./vaultRoot";
 import { preserveFrontmatterFields, upsertFrontmatterField } from "./frontmatter";
 import { mergeUserTags } from "./tags";
@@ -166,12 +166,15 @@ export function buildRawIdeaMarkdown(
   input: RawCaptureInput,
   now: Date = new Date(),
   rev: string = newRevToken(),
+  /** False when AI is off: nothing will enrich it, so it is a finished note. */
+  pending: boolean = true,
 ): string {
   assertReceiptIsIdeaOnly(input);
   const body = input.text.trim();
   const receipt = input.receiptId?.trim();
   const receiptLine = receipt ? `${DRIVE_INBOX_RECEIPT_FIELD}: ${receipt}\n` : "";
-  let md = `---\ncreated: ${now.toISOString()}\nstatus: ${PENDING_ENRICH_STATUS}\n${RAW_REV_FIELD}: ${rev}\n${receiptLine}---\n${body}\n`;
+  const pendingLines = pending ? `status: ${PENDING_ENRICH_STATUS}\n${RAW_REV_FIELD}: ${rev}\n` : "";
+  let md = `---\ncreated: ${now.toISOString()}\n${pendingLines}${receiptLine}---\n${body}\n`;
   // Order matches confirmSave: attachments first (so the tag/location merges see
   // the final body), then user tags, then location.
   md = injectAttachments(md, input.attachments ?? []);
@@ -203,7 +206,7 @@ export async function writeRawIdea(
 ): Promise<WriteRawIdeaResult> {
   const mode = saveFirstModeOf(input);
   const slug = deriveRawIdeaSlug(input.text, mode);
-  const markdown = buildRawIdeaMarkdown(input, now);
+  const markdown = buildRawIdeaMarkdown(input, now, undefined, await isAiEnabled());
   // Same raw stub, same collision suffixing, same pinned root — only the
   // folder differs: Notes/ for a note, Ideas/ for an idea.
   const write = mode === "note" ? writeNote : writeIdea;
@@ -240,7 +243,7 @@ export async function rewriteRawIdea(
   input: RewriteRawIdeaInput,
   now?: Date,
 ): Promise<RewriteRawIdeaResult> {
-  const markdown = buildRawIdeaMarkdown(input, now);
+  const markdown = buildRawIdeaMarkdown(input, now, undefined, await isAiEnabled());
   await updateNote(input.filepath, markdown);
   const mtime = await getModificationTime(input.filepath);
   return { filepath: input.filepath, mtime, markdown };
@@ -348,6 +351,8 @@ export type EnrichIdeaOutcome =
    * note index so browse surfaces reflect the enriched note immediately. */
   | { kind: "updated"; markdown: string }
   | { kind: "conflict" }
+  /** AI is off: the note on disk is final. */
+  | { kind: "off"; markdown: string }
   | { kind: "failed"; transient: boolean; reason: string };
 
 /** The prompt a save-first file is enriched with. Notes/ never holds an idea
@@ -366,6 +371,9 @@ function enrichModeOf(input: EnrichIdeaInPlaceInput): SaveFirstTextMode {
 export async function enrichIdeaInPlace(
   input: EnrichIdeaInPlaceInput,
 ): Promise<EnrichIdeaOutcome> {
+  if (!(await isAiEnabled())) {
+    return { kind: "off", markdown: input.expectedContent ?? (await readNote(input.filepath)) };
+  }
   let enriched: string;
   try {
     const enrich = enrichModeOf(input) === "note" ? enrichNote : enrichIdea;

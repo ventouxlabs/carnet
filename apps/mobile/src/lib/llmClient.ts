@@ -42,6 +42,7 @@
  * extends `VisionReadyConfig`, so callers are unaffected.
  */
 
+import { apiUrl, deterministicParams, modelsRequest } from "./apiEndpoint";
 import {
   buildEnhanceProsePrompt,
   buildIdeaPrompt,
@@ -184,20 +185,15 @@ export async function listModels(
   // this call, and the message branding was never asserted by any test.
   assertHttpsOrLocalForProbe(trimmed, apiKey, "LLM provider", allowInsecureTransport);
 
-  const url = `${trimmed}/v1/models`;
+  const { url, headers } = modelsRequest(trimmed, apiKey);
 
   return await guardedFetch(
     url,
     {
       method: "GET",
-      headers: {
-        // Trimmed truthiness (#176 LOW fix) — MUST match
-        // assertHttpsOrLocalForProbe's `!apiKey.trim()` gate-skip check
-        // above. A whitespace-only key is treated as "no credential" for
-        // the gate; sending `Authorization: Bearer    ` here would
-        // contradict that by putting key-shaped content on the wire anyway.
-        ...(apiKey.trim() ? { Authorization: `Bearer ${apiKey.trim()}` } : {}),
-      },
+      // A whitespace-only key counts as no credential (#176), matching
+      // assertHttpsOrLocalForProbe.
+      headers,
     },
     "LLM provider",
     FETCH_TIMEOUT_MS,
@@ -274,14 +270,10 @@ export async function healthCheck(
       FETCH_TIMEOUT_MS,
       (ms) => timeoutError("LLM provider", ms),
       async (signal) => {
-        const response = await fetch(`${trimmed}/v1/models`, {
+        const { url, headers } = modelsRequest(trimmed, apiKey);
+        const response = await fetch(url, {
           method: "GET",
-          headers: {
-            // Trimmed truthiness (#176 LOW fix) — MUST match
-            // isCredentialSafeUrlForProbe's `!apiKey.trim()` gate-skip check
-            // above. See listModels's identical fix for the rationale.
-            ...(apiKey.trim() ? { Authorization: `Bearer ${apiKey.trim()}` } : {}),
-          },
+          headers,
           signal,
         });
         if (response.ok) return "ok";
@@ -532,14 +524,14 @@ export async function classifyBusinessCardViaVision(
   ];
 
   return await guardedFetch(
-    `${trimmedUrl}/v1/chat/completions`,
+    apiUrl(trimmedUrl, "chat/completions"),
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
       },
-      body: JSON.stringify({ model, messages, stream: false, temperature: 0 }),
+      body: JSON.stringify({ model, messages, stream: false, ...deterministicParams(trimmedUrl) }),
     },
     config.label,
     resolveEnrichmentTimeoutMs(config.baseUrl),
@@ -596,11 +588,11 @@ export async function ocrCardViaVision(
       ],
     },
   ];
-  const url = `${trimmedUrl}/v1/chat/completions`;
+  const url = apiUrl(trimmedUrl, "chat/completions");
   // temperature: 0 — transcription must be deterministic, not creative. Built
   // into the body directly (no executeChat plumbing) since this path returns
   // raw text rather than a sanitized note.
-  const body = JSON.stringify({ model, messages, stream: false, temperature: 0 });
+  const body = JSON.stringify({ model, messages, stream: false, ...deterministicParams(trimmedUrl) });
 
   return await guardedFetch(
     url,

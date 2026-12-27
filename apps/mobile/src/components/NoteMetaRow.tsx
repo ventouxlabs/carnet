@@ -3,6 +3,7 @@ import { Text } from "react-native-paper";
 
 import { modeStamp } from "./NoteCard";
 import { StampChip } from "./StampChip";
+import { useAiEnabled } from "../lib/useAiEnabled";
 import type { CaptureEntry } from "../lib/storage";
 import { MIN_TAP_TARGET, type CarnetTheme } from "../lib/theme";
 
@@ -42,6 +43,7 @@ export function NoteMetaRow({
   onTagPress,
   onLocationPress,
 }: NoteMetaRowProps) {
+  const aiOn = useAiEnabled();
   return (
     <View style={[styles.metaRow, { gap: theme.carnet.spacing.sm }]}>
       <StampChip label={modeStamp(mode).label} icon={modeStamp(mode).icon} centered />
@@ -66,7 +68,7 @@ export function NoteMetaRow({
           <StampChip label="location" icon="map-marker" />
         </Pressable>
       ) : null}
-      {pendingEnrich ? <StampChip label="pending" icon="sync" tone="stamp" centered /> : null}
+      {pendingEnrich && aiOn ? <StampChip label="pending" icon="sync" tone="stamp" centered /> : null}
       {fallbackProviderId ? (
         <StampChip
           label={`via ${fallbackProviderId}`}

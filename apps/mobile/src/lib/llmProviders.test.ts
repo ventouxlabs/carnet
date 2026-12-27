@@ -14,13 +14,15 @@ import {
 } from "./llmProviders";
 
 describe("PROVIDER_PRESETS", () => {
-  it("has exactly the five shipped ids, each with preset === id", () => {
+  it("has exactly the shipped ids, each with preset === id", () => {
     expect(PROVIDER_PRESETS.map((p) => p.id)).toEqual([
       "relais",
       "omniroute",
       "openai",
       "groq",
       "openrouter",
+      "anthropic",
+      "gemini",
     ]);
     PROVIDER_PRESETS.forEach((p) => expect(p.preset).toBe(p.id));
   });

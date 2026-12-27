@@ -4,13 +4,20 @@
 // this build can't name (a row persisted by a newer build, read after a
 // downgrade) used to fall off the switch as `undefined`, and every
 // `modeStamp(mode).label` / destructure threw into CrashBoundary.
-import { afterEach, describe, expect, it } from "vitest";
+import { vi, afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { PaperProvider } from "react-native-paper";
 
+import { publishAiEnabled } from "../lib/aiEnabledSignal";
 import { carnetLight } from "../lib/theme";
 import type { CaptureMode } from "../lib/storage";
 import { modeStamp, NoteCard } from "./NoteCard";
+
+// The switch reader pulls in native settings storage; answer from the signal.
+vi.mock("../lib/aiEnabled", async () => {
+  const { lastKnownAiEnabled } = await import("../lib/aiEnabledSignal");
+  return { isAiEnabled: async () => lastKnownAiEnabled() };
+});
 
 afterEach(cleanup);
 
@@ -36,5 +43,22 @@ describe("NoteCard", () => {
       </PaperProvider>,
     );
     expect(screen.getByLabelText("Capture: From the future")).toBeTruthy();
+  });
+});
+
+describe("NoteCard pending chip", () => {
+  afterEach(() => publishAiEnabled(true));
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])("with AI on=%s shows it %i time(s)", (on, count) => {
+    publishAiEnabled(on);
+    render(
+      <PaperProvider theme={carnetLight}>
+        <NoteCard title="Old idea" mode="idea" pendingEnrich onPress={() => undefined} />
+      </PaperProvider>,
+    );
+    expect(screen.queryAllByText("pending")).toHaveLength(count);
   });
 });

@@ -22,6 +22,7 @@
  * draining happens on next foreground open — not a regression vs. navetted.
  */
 
+import { isAiEnabled } from "./aiEnabled";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 
@@ -314,6 +315,8 @@ export async function listQueueRows(): Promise<QueueRow[]> {
 export async function getQueueCounts(): Promise<{
   pending: number;
   failed: number;
+  /** Rows of either kind whose capture is not in a vault file yet. */
+  unsaved: number;
 }> {
   const rows = await loadRows();
   let pending = 0;
@@ -322,7 +325,7 @@ export async function getQueueCounts(): Promise<{
     if (r.attempts < MAX_AUTO_RETRY_ATTEMPTS) pending += 1;
     else failed += 1;
   }
-  return { pending, failed };
+  return { pending, failed, unsaved: rows.filter((r) => !isSavedToVault(r)).length };
 }
 
 
@@ -392,6 +395,11 @@ export async function drainQueue(opts: { background?: boolean } = {}): Promise<v
   if (_draining) return;
   _draining = true;
   let changed = false;
+  // With AI off, queued rows wait untouched: no attempts used, nothing lost.
+  if (!(await isAiEnabled())) {
+    _draining = false;
+    return;
+  }
   const vaults: VaultContext[] = [];
   try {
     const rows = (await loadRows())
@@ -639,7 +647,12 @@ export async function getAllQueueRows(): Promise<QueueRow[]> {
  * newer ones and rows that cannot be decrypted may hold the only copy: false.
  */
 export function isDismissableRow(row: QueueRow): boolean {
-  if (row.attempts < MAX_AUTO_RETRY_ATTEMPTS) return false;
+  return row.attempts >= MAX_AUTO_RETRY_ATTEMPTS && isSavedToVault(row);
+}
+
+/** Whether the row's words are already in a vault file, so the row only asks for
+ * enrichment. False for a row that may be the only copy of a capture. */
+function isSavedToVault(row: QueueRow): boolean {
   let payload: QueuePayload;
   try {
     payload = JSON.parse(row.payload_json) as QueuePayload;

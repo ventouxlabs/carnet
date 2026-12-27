@@ -1,4 +1,5 @@
 import { Keyboard, StyleSheet, View } from "react-native";
+import { useAiEnabled } from "../lib/useAiEnabled";
 import {
   ActivityIndicator,
   Banner,
@@ -127,6 +128,15 @@ export function CaptureSubmittingView({
   providerLabel,
   onEditInstead,
 }: CaptureSubmittingViewProps) {
+  // With AI off there is only a disk write to wait for, and nothing to abandon.
+  if (!useAiEnabled()) {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator animating size="large" />
+        <Text variant="bodyMedium" style={styles.loadingText}>Saving…</Text>
+      </View>
+    );
+  }
   return (
     <View style={styles.loading}>
       <ActivityIndicator animating size="large" />
