@@ -14,6 +14,7 @@ const enrichIdeaInPlaceMock = vi.fn();
 
 vi.mock("./ideaSaveFirst", () => ({
   DRIVE_INBOX_RECEIPT_FIELD: "carnet_drive_inbox_receipt",
+  PENDING_ENRICH_STATUS: "pending-enrich",
   writeRawIdea: (...args: unknown[]) => writeRawIdeaMock(...args),
   enrichIdeaInPlace: (...args: unknown[]) => enrichIdeaInPlaceMock(...args),
 }));
@@ -61,6 +62,15 @@ vi.mock("@carnet/shared", () => ({
   deriveTitle: vi.fn((text: string) => text.split("\n")[0]?.trim() || ""),
 }));
 
+const findQuickIdeaWriteMock = vi.fn();
+const recordQuickIdeaWriteMock = vi.fn();
+vi.mock("./quickIdeaLedger", () => ({
+  findQuickIdeaWrite: (id: string) => findQuickIdeaWriteMock(id),
+  recordQuickIdeaWrite: (entry: unknown) => recordQuickIdeaWriteMock(entry),
+  fingerprint: (markdown: string) => markdown,
+}));
+
+import { extractFrontmatterField } from "./frontmatter";
 import { handleQuickIdeaCapture } from "./notificationQuickIdea";
 import { getSettings } from "./settings";
 
@@ -494,5 +504,58 @@ describe("handleQuickIdeaCapture — Drive Inbox receipt resume", () => {
       }),
     );
     expect(completeDriveInboxReceiptMock).toHaveBeenCalledWith(RECEIPT);
+  });
+});
+
+// Android redelivers a reply if it stops the app before the task finishes.
+describe("handleQuickIdeaCapture — a redelivered reply", () => {
+  const written = { id: "reply-1", filepath: "file:///Ideas/quick-idea.md", fingerprint: RAW_MD };
+
+  beforeEach(() => {
+    findQuickIdeaWriteMock.mockReset().mockResolvedValue(null);
+    recordQuickIdeaWriteMock.mockReset().mockResolvedValue(undefined);
+    writeRawIdeaMock.mockResolvedValue({ filepath: written.filepath, mtime: null, markdown: RAW_MD });
+    enrichIdeaInPlaceMock.mockResolvedValue({ kind: "updated", markdown: "done" });
+    vi.mocked(extractFrontmatterField).mockReturnValue(null);
+  });
+
+  it("records the reply's file before enriching", async () => {
+    await handleQuickIdeaCapture("quick idea", undefined, undefined, "reply-1");
+    expect(recordQuickIdeaWriteMock).toHaveBeenCalledWith(expect.objectContaining(written));
+  });
+
+  it("finishes the unfinished note instead of writing a second one", async () => {
+    findQuickIdeaWriteMock.mockResolvedValue(written);
+    readNoteMock.mockResolvedValue(RAW_MD);
+    vi.mocked(extractFrontmatterField).mockReturnValue("pending-enrich");
+
+    const result = await handleQuickIdeaCapture("quick idea", undefined, undefined, "reply-1");
+
+    expect(result).toEqual({ kind: "enriched" });
+    expect(writeRawIdeaMock).not.toHaveBeenCalled();
+    expect(recordCaptureMock).not.toHaveBeenCalled();
+    expect(enrichIdeaInPlaceMock).toHaveBeenCalledWith(
+      expect.objectContaining({ filepath: written.filepath, expectedContent: RAW_MD }),
+    );
+  });
+
+  it.each([
+    ["was already finished", async () => "a tidied note"],
+    ["was edited", async () => `${RAW_MD}my addition`],
+    ["was deleted or archived", async () => Promise.reject(new Error("gone"))],
+  ])("leaves a note that %s alone", async (_case, read) => {
+    findQuickIdeaWriteMock.mockResolvedValue(written);
+    readNoteMock.mockImplementation(read);
+
+    const result = await handleQuickIdeaCapture("quick idea", undefined, undefined, "reply-1");
+
+    expect(result).toEqual({ kind: "saved" });
+    expect(writeRawIdeaMock).not.toHaveBeenCalled();
+    expect(enrichIdeaInPlaceMock).not.toHaveBeenCalled();
+  });
+
+  it("writes a new note for a new reply with the same words", async () => {
+    await handleQuickIdeaCapture("quick idea", undefined, undefined, "reply-2");
+    expect(writeRawIdeaMock).toHaveBeenCalledTimes(1);
   });
 });

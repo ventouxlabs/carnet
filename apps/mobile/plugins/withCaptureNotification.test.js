@@ -15,9 +15,23 @@ describe('Drive Inbox task data', () => {
       return value?.[1];
     });
     const fields = task.match(/interface QuickIdeaTaskData \{([\s\S]*?)\}/)[1];
-    const expected = [...fields.matchAll(/(\w+)\?:/g)].map(([, name]) => name);
+    // captureId marks a plain reply; Drive Inbox has its own receiptId.
+    const expected = [...fields.matchAll(/(\w+)\?:/g)]
+      .map(([, name]) => name)
+      .filter((name) => name !== 'captureId');
 
     expect(expected).toHaveLength(4);
     expect(sent.sort()).toEqual(expected.sort());
+  });
+});
+
+describe('notification reply task data', () => {
+  it('gives each reply an id under the name the JS task reads', () => {
+    const plugin = read('withCaptureNotification.js');
+    const receiver = plugin.match(/class QuickIdeaReceiver[\s\S]*?startService/)[0];
+
+    expect(plugin).toContain('const val EXTRA_CAPTURE_ID = "captureId"');
+    expect(receiver).toContain('putExtra(EXTRA_CAPTURE_ID, java.util.UUID.randomUUID().toString())');
+    expect(read('../src/lib/registerQuickIdeaTask.ts')).toContain('data?.captureId');
   });
 });
