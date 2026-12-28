@@ -33,6 +33,8 @@ export const QUICK_IDEA_TASK_NAME = "CarnetQuickIdea";
 export interface QuickIdeaTaskData {
   text?: string;
   receiptId?: string;
+  /** One per notification reply, kept when Android redelivers it. */
+  captureId?: string;
   profileId?: string;
   rootUri?: string;
 }
@@ -52,6 +54,7 @@ AppRegistry.registerHeadlessTask(
       data?.text ?? "",
       receiptVaultContext(data),
       data?.receiptId,
+      data?.captureId,
     );
   },
 );

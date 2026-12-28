@@ -26,12 +26,14 @@ import { deriveTitle } from "@carnet/shared";
 import {
   DRIVE_INBOX_RECEIPT_FIELD,
   enrichIdeaInPlace,
+  PENDING_ENRICH_STATUS,
   writeRawIdea,
   type EnrichIdeaOutcome,
   type RawIdeaInput,
 } from "./ideaSaveFirst";
 import { getModificationTime, listNoteFilesInRoot, readNote } from "./writer";
 import { extractFrontmatterField } from "./frontmatter";
+import { findQuickIdeaWrite, fingerprint, recordQuickIdeaWrite } from "./quickIdeaLedger";
 import { recordCapture } from "./storage";
 import { invalidateTagIndex } from "./vault";
 import { enqueue } from "./queue";
@@ -119,9 +121,13 @@ export async function handleQuickIdeaCapture(
   rawText: string,
   suppliedVaultContext?: unknown,
   receiptId?: unknown,
+  /** Native id of one notification reply; the same on a redelivery. */
+  captureId?: unknown,
 ): Promise<QuickIdeaResult> {
   const receipt = isDriveInboxReceipt(receiptId) ? receiptId : undefined;
-  if (!receipt) return handleQuickIdeaCaptureInner(rawText, suppliedVaultContext, receiptId);
+  if (!receipt) {
+    return handleQuickIdeaCaptureInner(rawText, suppliedVaultContext, receiptId, captureId);
+  }
 
   const active = driveInboxTasks.get(receipt);
   if (active) return active;
@@ -152,6 +158,7 @@ async function handleQuickIdeaCaptureInner(
   suppliedVaultContext?: unknown,
   /** Present only for native Drive Inbox pending handoffs. */
   receiptId?: unknown,
+  captureId?: unknown,
 ): Promise<QuickIdeaResult> {
   const text = (rawText ?? "").trim();
   if (text.length === 0) {
@@ -193,6 +200,10 @@ async function handleQuickIdeaCaptureInner(
     }
   }
 
+  // A redelivered reply already has its note: never write it again.
+  const replyId = typeof captureId === "string" && captureId ? captureId : undefined;
+  const earlier = replyId ? await findQuickIdeaWrite(replyId).catch(() => null) : null;
+
   // Save-first write: the raw note lands on disk immediately, before any
   // enrichment is attempted. A failure here means nothing was saved.
   let filepath: string;
@@ -206,7 +217,21 @@ async function handleQuickIdeaCaptureInner(
     const existing = driveInboxReceipt && root
       ? await findReceiptRawNote(driveInboxReceipt, root)
       : null;
-    if (existing) {
+    if (earlier) {
+      // Finish it only if it is exactly as first written and still unfinished.
+      // Edited, finished, archived or deleted notes are left as they are.
+      const current = await readNote(earlier.filepath).catch(() => null);
+      if (
+        current === null ||
+        fingerprint(current) !== earlier.fingerprint ||
+        extractFrontmatterField(current, "status") !== PENDING_ENRICH_STATUS
+      ) {
+        return { kind: "saved" };
+      }
+      filepath = earlier.filepath;
+      mtime = await getModificationTime(earlier.filepath);
+      rawMarkdown = current;
+    } else if (existing) {
       filepath = existing.filepath;
       mtime = existing.mtime;
       rawMarkdown = existing.markdown;
@@ -231,11 +256,20 @@ async function handleQuickIdeaCaptureInner(
     return { kind: "write-failed", reason: "Drive Inbox handoff not confirmed; retry pending" };
   }
 
+  if (replyId && !earlier) {
+    // Best-effort: failing to remember it only risks the old duplicate.
+    await recordQuickIdeaWrite({
+      id: replyId,
+      filepath,
+      fingerprint: fingerprint(rawMarkdown),
+    }).catch(() => undefined);
+  }
+
   // Recents + tag-index bookkeeping — best-effort, mirrors CaptureScreen's
   // save-first path. The note is on disk regardless, so a failure here must not
   // mask the successful capture.
   try {
-    await recordCapture(
+    if (!earlier) await recordCapture(
       {
         id: localId(),
         mode: "idea",

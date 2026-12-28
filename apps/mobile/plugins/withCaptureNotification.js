@@ -688,6 +688,7 @@ class QuickIdeaReceiver : BroadcastReceiver() {
     const val KEY_QUICK_IDEA = "quick_idea_text"
     const val ACTION_QUICK_IDEA = "${packageName}.QUICK_IDEA"
     const val EXTRA_TEXT = "text"
+    const val EXTRA_CAPTURE_ID = "captureId"
   }
 
   override fun onReceive(context: Context, intent: Intent) {
@@ -697,6 +698,9 @@ class QuickIdeaReceiver : BroadcastReceiver() {
 
     val serviceIntent = Intent(context, QuickIdeaTaskService::class.java).apply {
       putExtra(EXTRA_TEXT, text)
+      // Android redelivers this intent if it stops the app mid-task; the id lets
+      // JS see it is the same reply and not write the note twice.
+      putExtra(EXTRA_CAPTURE_ID, java.util.UUID.randomUUID().toString())
     }
     try {
       context.startService(serviceIntent)
