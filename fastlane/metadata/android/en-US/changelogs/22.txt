@@ -1,0 +1,2 @@
+- Fixed: a Quick idea sent from the notification could be saved twice if Android stopped Carnet just after you sent it.
+- Updated the Markdown library.
