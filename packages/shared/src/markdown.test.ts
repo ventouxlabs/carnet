@@ -53,6 +53,27 @@ describe("deriveTitle", () => {
     expect(deriveTitle("x".repeat(100))).toHaveLength(60);
   });
 
+  it("drops inline formatting from the first line and from an H1", () => {
+    expect(deriveTitle("**bold** and *italic* ~~old~~ `code`")).toBe("bold and italic old code");
+    expect(deriveTitle("# **Strong** _plan_")).toBe("Strong plan");
+  });
+
+  it("keeps the words of links and drops embeds", () => {
+    expect(deriveTitle("Read [the guide](https://x.test/a_(b)) and [[Notes/a|my note]]")).toBe(
+      "Read the guide and my note",
+    );
+    expect(deriveTitle("![[photo.jpg]] Garden")).toBe("Garden");
+  });
+
+  it("leaves marks that are not formatting", () => {
+    const line = "2 * 3 * 4, my_file_name, __init__, x.test/a_b_c `**x**`";
+    expect(deriveTitle(line)).toBe("2 * 3 * 4, my_file_name, __init__, x.test/a_b_c **x**");
+  });
+
+  it("strips before truncating, so a long bold line keeps 60 readable characters", () => {
+    expect(deriveTitle(`**${"x".repeat(100)}**`)).toBe("x".repeat(60));
+  });
+
   it("returns an empty string when there is no derivable title", () => {
     // Load-bearing, NOT a gap. Callers chain their own fallback off the falsy
     // value (`|| stem`, `|| "Idea"`); returning a placeholder here would steal

@@ -11,4 +11,6 @@ export {
   IDEA_STATUSES,
   parseStatusFromMarkdown,
   deriveTitle,
+  stripInline,
+  unwrapLinks,
 } from "./markdown";

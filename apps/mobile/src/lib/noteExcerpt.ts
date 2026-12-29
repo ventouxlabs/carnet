@@ -5,29 +5,13 @@
  * day would otherwise preview as "## Notes - Walked the canal - Ran into Maya".
  */
 
+import { stripInline, unwrapLinks } from "@carnet/shared";
+
 const HEADING = /^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$/;
 const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const FENCE = /^\s*(?:`{3,}|~{3,})/;
 const BULLET = /^\s*[-*+]\s+(?:\[[ xX]\]\s+)?/;
 const QUOTE = /^\s*(?:>\s?)+(?:\[![^\]]+\][-+]?\s*)?/;
-
-/** Drop inline syntax, keeping the words a reader would see. */
-function stripInline(text: string): string {
-  return text
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/\*\*(\S(?:.*?\S)?)\*\*/g, "$1")
-    .replace(/~~(\S(?:.*?\S)?)~~/g, "$1")
-    .replace(/(^|[\s(])\*([^\s*](?:[^*]*[^\s*])?)\*(?=[\s).,;:!?]|$)/g, "$1$2");
-}
-
-/** Remove embeds (`![alt](target)`, `![[target]]`) and unwrap links. */
-function unwrapLinks(text: string): string {
-  return text
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/!\[\[[^\]]*\]\]/g, "")
-    .replace(/\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/g, "$1")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
-}
 
 /**
  * The first `max` characters of a note's prose as one line of plain text.
