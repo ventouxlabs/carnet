@@ -29,6 +29,33 @@ export function parseStatusFromMarkdown(markdown: string): IdeaStatus | null {
 /** An opening `---` line through its closing `---` line, plus blank lines after. */
 const FRONTMATTER_BLOCK = /^---\r?\n(?:[\s\S]*?\r?\n)??---[ \t]*(?:\r?\n|$)(?:[ \t]*\r?\n)*/;
 
+/** Remove embeds (`![alt](target)`, `![[target]]`) and unwrap links to their words. */
+export function unwrapLinks(text: string): string {
+  return text
+    .replace(/!\[[^\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g, "")
+    .replace(/!\[\[[^\]]*\]\]/g, "")
+    .replace(/\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/g, "$1")
+    .replace(/\[([^\]]*)\]\((?:[^()\n]|\([^()\n]*\))*\)/g, "$1");
+}
+
+/**
+ * Drop inline formatting marks, keeping the words a reader would see. Code spans
+ * are set aside first so their contents (`__init__`) are left alone, and
+ * underscores count only at word edges so file_names and URLs survive.
+ */
+export function stripInline(text: string): string {
+  const code: string[] = [];
+  return text
+    .replace(/`([^`]+)`/g, (_, inner: string) => `\u0000${code.push(inner) - 1}\u0000`)
+    .replace(/\*\*(\S(?:.*?\S)?)\*\*/g, "$1")
+    .replace(/~~(\S(?:.*?\S)?)~~/g, "$1")
+    .replace(/(^|[\s(])\*([^\s*](?:[^*]*[^\s*])?)\*(?=[\s).,;:!?]|$)/g, "$1$2")
+    .replace(/(^|[\s(])_([^\s_](?:[^_]*[^\s_])?)_(?=[\s).,;:!?]|$)/g, "$1$2")
+    .replace(/\u0000(\d+)\u0000/g, (_, n: string) => code[Number(n)] ?? "");
+}
+
+const plainTitle = (line: string): string => stripInline(unwrapLinks(line)).trim();
+
 /**
  * Derive a short title from a captured note's markdown. A leading frontmatter
  * block is skipped, so a raw note with no H1 is never titled "---". Prefers the
@@ -46,8 +73,8 @@ export function deriveTitle(markdown: string): string {
   for (const raw of body.split("\n")) {
     const line = raw.trim();
     if (line.startsWith("# ")) {
-      return line.slice(2).trim();
+      return plainTitle(line.slice(2));
     }
   }
-  return body.split("\n", 1)[0]?.trimEnd().slice(0, 60) ?? "";
+  return plainTitle(body.split("\n", 1)[0] ?? "").slice(0, 60).trimEnd();
 }
