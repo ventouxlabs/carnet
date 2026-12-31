@@ -1,0 +1,1 @@
+- Fixed: note titles no longer show Markdown formatting marks such as ** or [link](...).
