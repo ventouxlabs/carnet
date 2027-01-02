@@ -23,6 +23,6 @@
   },
   "overrides": {
     "react-native-worklets": "0.5.1",
-    "markdown-it": "14.4.1"
+    "markdown-it": "14.5.0"
   }
 }
