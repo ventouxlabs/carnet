@@ -299,8 +299,9 @@ describe("TodosScreen", () => {
     renderScreen();
 
     // "All" filter, not the default "open" — a successfully-checked row must
-    // stay visible after the toggle for this assertion to see both rows.
-    await screen.findAllByLabelText("Mark as done: Water plants");
+    // stay visible after the toggle for this assertion to see both rows. The
+    // filter ignores presses until the saved view has loaded.
+    await waitForViewReady();
     fireEvent.click(screen.getByText(/^All/));
 
     const before = await screen.findAllByLabelText("Mark as done: Water plants");
@@ -406,6 +407,7 @@ describe("TodosScreen", () => {
     });
     expect(screen.queryByText("Buy milk")).toBeNull();
     expect((screen.getByLabelText("Search todos") as HTMLInputElement).value).toBe("");
+    await waitForViewReady();
     fireEvent.click(screen.getByText(/^All/));
     expect(preferences.set).toHaveBeenLastCalledWith(expect.objectContaining({ profileId: replacement === "profile" ? "work" : "default", rootUri: "file:///replacement" }), expect.objectContaining({ status: "all" }));
   });
